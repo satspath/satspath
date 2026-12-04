@@ -212,6 +212,7 @@ pub(crate) struct EmailInvite {
 pub(crate) struct ProfileUpdateRequest {
     pub(crate) alias: Option<String>,
     pub(crate) lightning_address: Option<String>,
+    pub(crate) lightning_receiver_pubkey: Option<String>,
     pub(crate) onchain_address: Option<String>,
     pub(crate) onchain_pubkey: Option<String>,
     pub(crate) silent_payment_address: Option<String>,
@@ -232,6 +233,8 @@ pub(crate) struct AliasRequest {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MethodProofRequest {
+    /// Optional local claimed profile; never changes the operator wallet.
+    pub(crate) alias: Option<String>,
     pub(crate) verification: satspath_core::ownership::MethodVerification,
 }
 
@@ -357,7 +360,7 @@ pub(crate) fn build_methods(wallet: &WalletState, network: &str) -> Vec<PaymentM
             lightning_address: Some(addr.clone()),
             lnurl: None,
             bolt12: None,
-            receiver_pubkey: None,
+            receiver_pubkey: wallet.lightning_receiver_pubkey.clone(),
         });
     }
     if wallet.onchain_address.is_some() || wallet.silent_payment_address.is_some() {

@@ -78,6 +78,8 @@ pub(crate) struct WalletState {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) lightning_address: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) lightning_receiver_pubkey: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) onchain_address: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) onchain_pubkey: Option<String>,
@@ -99,6 +101,9 @@ pub(crate) struct WalletState {
 
 #[derive(Clone)]
 pub(crate) struct AppState {
+    /// Test-only TLS trust/connection fixture; no runtime flag can enable this.
+    #[cfg(test)]
+    pub(crate) alias_test_client: Option<reqwest::Client>,
     pub(crate) p2p: Arc<crate::p2p::Bridge>,
     pub(crate) home: PathBuf,
     pub(crate) bind: SocketAddr,
