@@ -2,7 +2,10 @@
 //! handoff contract, not remote identity authority, and cannot authorize a spend.
 
 use anyhow::{ensure, Result};
-use satspath_core::{privacy::canonical_identifier, PaymentMethod};
+use satspath_core::{
+    privacy::{canonical_identifier, validate_ascii_identifier},
+    PaymentMethod,
+};
 use satspath_router::QuoteResponse;
 use std::{io::Read, path::Path};
 
@@ -58,6 +61,9 @@ fn check<'a>(
     else {
         anyhow::bail!("only a successful quote can carry a handoff");
     };
+    validate_ascii_identifier(expected)?;
+    validate_ascii_identifier(&recipient.alias)?;
+    ensure!(!expected.trim().is_empty(), "recipient must not be empty");
     ensure!(
         canonical_identifier(&recipient.alias) == canonical_identifier(expected),
         "recipient mismatch"
@@ -130,6 +136,13 @@ mod tests {
         };
         let destination = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT";
         assert!(check(&quote, "alice@example.com", destination, 21_001, "mainnet").is_ok());
+        for invalid in ["", "  ", "alíce@example.com"] {
+            let mut invalid_quote = quote.clone();
+            if let QuoteResponse::Ok { recipient, .. } = &mut invalid_quote {
+                recipient.alias = invalid.into();
+            }
+            assert!(check(&invalid_quote, invalid, destination, 21_001, "mainnet").is_err());
+        }
         let mut unverified = quote.clone();
         if let QuoteResponse::Ok { recipient, .. } = &mut unverified {
             recipient.profile_signature_verified = false;

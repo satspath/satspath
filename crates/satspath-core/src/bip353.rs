@@ -59,6 +59,25 @@ pub struct Bip353Resolution {
 }
 
 impl Bip353Resolution {
+    /// Require DNSSEC evidence usable at the caller's comparison time.
+    pub fn require_fresh_dnssec_at(&self, now: i64) -> Result<()> {
+        if !self.dnssec_validated {
+            return Err(SatsPathError::Bip353Unauthenticated);
+        }
+        let expires_at = self
+            .ttl_seconds
+            .and_then(|ttl| self.resolved_at.checked_add(i64::from(ttl)));
+        if self.resolved_at < 0
+            || now < self.resolved_at
+            || expires_at.is_none_or(|expires_at| now >= expires_at)
+        {
+            return Err(SatsPathError::Bip353(
+                "DNSSEC resolution is expired or has no valid freshness window".into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Get the network-checked destination of a fresh, DNSSEC-validated on-chain record.
     /// Callers must obtain the resolution through a trusted DNSSEC resolver.
     pub fn onchain_address(
@@ -66,7 +85,17 @@ impl Bip353Resolution {
         amount_sats: u64,
         network: bitcoin::Network,
     ) -> Result<bitcoin::Address> {
-        let parsed = self.authenticated_uri_for_amount(amount_sats)?;
+        self.onchain_address_at(amount_sats, network, chrono::Utc::now().timestamp())
+    }
+
+    /// Check the on-chain handoff at an explicit Unix timestamp in seconds.
+    pub fn onchain_address_at(
+        &self,
+        amount_sats: u64,
+        network: bitcoin::Network,
+        now: i64,
+    ) -> Result<bitcoin::Address> {
+        let parsed = self.authenticated_uri_for_amount(amount_sats, now)?;
         let address = parsed
             .address
             .ok_or_else(|| SatsPathError::Bip353("record has no on-chain address".into()))?;
@@ -87,11 +116,8 @@ impl Bip353Resolution {
                 "record contains additional payment instructions".into(),
             ));
         }
-        address
-            .parse::<bitcoin::Address<_>>()
-            .map_err(|error| SatsPathError::InvalidPaymentUri(error.to_string()))?
-            .require_network(network)
-            .map_err(|error| SatsPathError::InvalidPaymentUri(error.to_string()))
+        satspath_handoff::onchain_handoff_address(&address, network)
+            .map_err(SatsPathError::InvalidPaymentUri)
     }
 
     /// Get the network-checked address of a DNSSEC-validated Silent Payments-only record.
@@ -100,7 +126,17 @@ impl Bip353Resolution {
         amount_sats: u64,
         network: bitcoin::Network,
     ) -> Result<String> {
-        let parsed = self.authenticated_uri_for_amount(amount_sats)?;
+        self.silent_payment_address_at(amount_sats, network, chrono::Utc::now().timestamp())
+    }
+
+    /// Check the Silent Payments handoff at an explicit Unix timestamp in seconds.
+    pub fn silent_payment_address_at(
+        &self,
+        amount_sats: u64,
+        network: bitcoin::Network,
+        now: i64,
+    ) -> Result<String> {
+        let parsed = self.authenticated_uri_for_amount(amount_sats, now)?;
         if parsed.sp_profile.is_some() || parsed.sp_profile_hash.is_some() {
             return Err(SatsPathError::Bip353(
                 "Silent Payments handoffs require a direct DNS instruction".into(),
@@ -128,10 +164,8 @@ impl Bip353Resolution {
         Ok(address)
     }
 
-    fn authenticated_uri_for_amount(&self, amount_sats: u64) -> Result<ParsedBip321Uri> {
-        if !self.dnssec_validated {
-            return Err(SatsPathError::Bip353Unauthenticated);
-        }
+    fn authenticated_uri_for_amount(&self, amount_sats: u64, now: i64) -> Result<ParsedBip321Uri> {
+        self.require_fresh_dnssec_at(now)?;
         satspath_handoff::amount(amount_sats).map_err(SatsPathError::InvalidPaymentUri)?;
         let parsed = parse_bip321(&self.bitcoin_uri)?;
         if let Some(amount) = &parsed.amount_btc {
@@ -618,14 +652,20 @@ mod tests {
         .unwrap();
         assert_eq!(
             verified
-                .onchain_address(1, Network::Bitcoin)
+                .onchain_address_at(1, Network::Bitcoin, NOW)
                 .unwrap()
                 .to_string(),
             address
         );
-        assert!(verified.onchain_address(2, Network::Bitcoin).is_err());
-        assert!(verified.onchain_address(1, Network::Regtest).is_err());
-        assert!(verified.onchain_address(0, Network::Bitcoin).is_err());
+        assert!(verified
+            .onchain_address_at(2, Network::Bitcoin, NOW)
+            .is_err());
+        assert!(verified
+            .onchain_address_at(1, Network::Regtest, NOW)
+            .is_err());
+        assert!(verified
+            .onchain_address_at(0, Network::Bitcoin, NOW)
+            .is_err());
 
         let unverified = resolve(
             vec![txt(&[&raw], false)],
@@ -635,7 +675,7 @@ mod tests {
         .await
         .unwrap();
         assert!(matches!(
-            unverified.onchain_address(1, Network::Bitcoin),
+            unverified.onchain_address_at(1, Network::Bitcoin, NOW),
             Err(SatsPathError::Bip353Unauthenticated)
         ));
 
@@ -649,7 +689,7 @@ mod tests {
                 bitcoin_uri: uri,
                 ..verified.clone()
             };
-            assert!(record.onchain_address(1, Network::Bitcoin).is_err());
+            assert!(record.onchain_address_at(1, Network::Bitcoin, NOW).is_err());
         }
     }
 

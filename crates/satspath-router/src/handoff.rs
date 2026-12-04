@@ -1,20 +1,15 @@
 //! Final validation of public payment payloads before they leave the daemon.
 
-use std::str::FromStr;
-
 use anyhow::{bail, Context, Result};
-use bitcoin::{Address, Network};
+use bitcoin::Network;
 use lightning_invoice::{Bolt11Invoice, Currency};
 use satspath_core::{
     bip321::{parse_bip321, Bip321Instruction},
-    validation::{
-        assert_no_private_material, validate_amount_sats, validate_bitcoin_address,
-        validate_lightning_address,
-    },
+    validation::{assert_no_private_material, validate_amount_sats, validate_lightning_address},
     BitcoinNetwork, PaymentMethod,
 };
 
-use crate::lightning::validate_bolt11_invoice_for_network;
+use crate::lightning::validate_parsed_bolt11_invoice;
 
 /// Format an exact on-chain amount without floating-point rounding.
 pub fn fmt_btc(sats: u64) -> String {
@@ -30,6 +25,22 @@ pub fn validate_payload(
     payload: &str,
     network: &str,
     amount_sats: Option<u64>,
+) -> Result<()> {
+    validate_payload_at(
+        method,
+        payload,
+        network,
+        amount_sats,
+        chrono::Utc::now().timestamp().max(0) as u64,
+    )
+}
+
+pub(crate) fn validate_payload_at(
+    method: &PaymentMethod,
+    payload: &str,
+    network: &str,
+    amount_sats: Option<u64>,
+    now: u64,
 ) -> Result<()> {
     if payload.is_empty()
         || payload.len() > MAX_PAYLOAD_BYTES
@@ -61,22 +72,15 @@ pub fn validate_payload(
             let btc_network = match expected_network {
                 BitcoinNetwork::Mainnet => Network::Bitcoin,
                 BitcoinNetwork::Regtest => Network::Regtest,
-                _ => Network::Testnet,
+                BitcoinNetwork::Testnet => Network::Testnet,
+                BitcoinNetwork::Signet => Network::Signet,
             };
             if let Some(sp) = silent_payment_pubkey.as_deref() {
                 satspath_handoff::silent(sp, btc_network).map_err(|e| anyhow::anyhow!("{e}"))?;
             }
             if let Some(addr) = address.as_deref() {
-                validate_bitcoin_address(addr, expected_network)?;
-                // Testnet and regtest share legacy Base58 prefixes; only their
-                // distinct SegWit HRPs can bind a payload to one of these networks.
-                let parsed_address = Address::from_str(addr)?;
-                if expected_network != BitcoinNetwork::Mainnet
-                    && parsed_address.is_valid_for_network(Network::Testnet)
-                    && parsed_address.is_valid_for_network(Network::Regtest)
-                {
-                    bail!("ambiguous testnet/regtest legacy address");
-                }
+                satspath_handoff::onchain_handoff_address(addr, btc_network)
+                    .map_err(anyhow::Error::msg)?;
             }
             let expected = match (
                 silent_payment_pubkey.as_deref(),
@@ -162,7 +166,6 @@ pub fn validate_payload(
                         !network_is_mutinynet,
                         "BOLT12 receive is unavailable on Mutinynet"
                     );
-                    let now = chrono::Utc::now().timestamp().max(0) as u64;
                     return satspath_handoff::bolt12(offer, Some(network), now)
                         .map_err(anyhow::Error::msg);
                 }
@@ -175,7 +178,7 @@ pub fn validate_payload(
                     bail!("Lightning pointer cannot bind the requested amount; an invoice is required")
                 }
                 Some(amount) => {
-                    validate_bolt11(payload, receiver_pubkey.as_deref(), network, amount)
+                    validate_bolt11(payload, receiver_pubkey.as_deref(), network, amount, now)
                 }
             }
         }
@@ -183,7 +186,8 @@ pub fn validate_payload(
             bail!("BOLT12 offers are not supported as wallet handoffs")
         }
         PaymentMethod::Ark { .. } => {
-            let expected = crate::ark_receive::ark_receive_payload(method, network, amount_sats)?;
+            let expected =
+                crate::ark_receive::ark_receive_payload_at(method, network, amount_sats, now)?;
             if payload != expected {
                 bail!("Ark URI address, amount, or parameters do not match the selected method");
             }
@@ -232,6 +236,7 @@ fn validate_bolt11(
     receiver_pubkey: Option<&str>,
     network: &str,
     amount_sats: u64,
+    now: u64,
 ) -> Result<()> {
     let expected_currency = match network.to_ascii_lowercase().as_str() {
         "mainnet" | "bitcoin" => Currency::Bitcoin,
@@ -241,7 +246,9 @@ fn validate_bolt11(
         "regtest" => Currency::Regtest,
         _ => bail!("unsupported Lightning network for payment handoff"),
     };
-    let invoice = Bolt11Invoice::from_str(payload).context("invalid BOLT11 invoice")?;
+    let invoice = payload
+        .parse::<Bolt11Invoice>()
+        .context("invalid BOLT11 invoice")?;
     if invoice.currency() != expected_currency {
         bail!("BOLT11 invoice network does not match daemon network");
     }
@@ -253,7 +260,7 @@ fn validate_bolt11(
         bail!("BOLT11 invoice payee does not match the selected method");
     }
     let amount_msats = amount_sats.checked_mul(1_000).context("amount overflow")?;
-    validate_bolt11_invoice_for_network(payload, amount_msats, Some(invoice.network()))?;
+    validate_parsed_bolt11_invoice(&invoice, amount_msats, None, now)?;
     Ok(())
 }
 
@@ -261,6 +268,7 @@ fn validate_bolt11(
 mod tests {
     use super::*;
     use bitcoin::hashes::{sha256, Hash};
+    use bitcoin::Address;
     use lightning_invoice::{InvoiceBuilder, PaymentSecret};
     use satspath_core::BitcoinNetwork;
     use secp256k1::{Secp256k1, SecretKey};

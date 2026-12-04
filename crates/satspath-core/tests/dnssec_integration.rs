@@ -1083,21 +1083,31 @@ async fn silent_payment_only_handoff_from_signed_regtest_alias() {
     .unwrap();
     let regtest = bitcoin::Network::Regtest;
     assert_eq!(
-        resolution.silent_payment_address(21_001, regtest).unwrap(),
+        resolution
+            .silent_payment_address_at(21_001, regtest, i64::from(NOW))
+            .unwrap(),
         address
     );
-    assert!(resolution.silent_payment_address(21_000, regtest).is_err());
     assert!(resolution
-        .silent_payment_address(21_001, bitcoin::Network::Bitcoin)
+        .silent_payment_address_at(21_000, regtest, i64::from(NOW))
         .is_err());
-    assert!(resolution.onchain_address(21_001, regtest).is_err());
+    assert!(resolution
+        .silent_payment_address_at(21_001, bitcoin::Network::Bitcoin, i64::from(NOW))
+        .is_err());
+    assert!(resolution
+        .onchain_address_at(21_001, regtest, i64::from(NOW))
+        .is_err());
     resolution.bitcoin_uri = format!(
         "bitcoin:bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq?sp={address}&amount=0.00021001"
     );
-    assert!(resolution.silent_payment_address(21_001, regtest).is_err());
+    assert!(resolution
+        .silent_payment_address_at(21_001, regtest, i64::from(NOW))
+        .is_err());
     resolution.bitcoin_uri = uri;
     resolution.dnssec_validated = false;
-    assert!(resolution.silent_payment_address(21_001, regtest).is_err());
+    assert!(resolution
+        .silent_payment_address_at(21_001, regtest, i64::from(NOW))
+        .is_err());
 }
 
 /// Exercise Hickory validation against signed, bogus and unsigned fixture zones.
@@ -1124,9 +1134,13 @@ async fn test_in_process_hickory_dnssec_valid_bogus_and_unsigned() {
     .expect("valid signed domain in fixture must resolve in Strict mode");
     assert!(res.dnssec_validated);
     assert_eq!(res.bitcoin_uri, uri);
-    let address = res.onchain_address(1, bitcoin::Network::Bitcoin).unwrap();
+    let address = res
+        .onchain_address_at(1, bitcoin::Network::Bitcoin, i64::from(FIXED_TEST_TIME))
+        .unwrap();
     assert_eq!(format!("bitcoin:{address}"), uri);
-    assert!(res.onchain_address(1, bitcoin::Network::Signet).is_err());
+    assert!(res
+        .onchain_address_at(1, bitcoin::Network::Signet, i64::from(FIXED_TEST_TIME))
+        .is_err());
 
     // 2. Bogus / tampered RRSIG domain fails closed
     let bogus_err = resolve_bip353_with(
