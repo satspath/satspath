@@ -41,9 +41,25 @@ const html = `<!doctype html><meta charset="utf-8"><script type="module">
     let externalLookups = 0;
     let remote = signed;
     let previousSuffix = false;
+    let lightningFixture;
     window.fetch = async (input, options) => {
       const url = new URL(input instanceof Request ? input.url : input, location.href);
       if (url.origin === location.origin) return fetchLocal(input, options);
+      if (lightningFixture && url.origin === "https://example.com") {
+        if (url.pathname === "/.well-known/satspath/lightning/verified-lightning") {
+          return new Response(lightningFixture.proof_body);
+        }
+        if (url.pathname === "/.well-known/lnurlp/verified-lightning") {
+          return Response.json({
+            tag: "payRequest", minSendable: 2500000, maxSendable: 2500000,
+            callback: "https://example.com/fetch-fixture-invoice",
+          });
+        }
+        if (url.pathname === "/fetch-fixture-invoice") {
+          check(url.search === "?amount=2500000", "incorrect amount sent to LNURL");
+          return Response.json({pr: lightningFixture.invoice});
+        }
+      }
       if (url.href === "https://example.com/.well-known/satspath/alice") {
         externalLookups++;
         return previousSuffix ? new Response(null, {status: 404}) : Response.json(remote);
@@ -89,6 +105,22 @@ const html = `<!doctype html><meta charset="utf-8"><script type="module">
         error => check(error?.code === "HandoffRejected", "expected a rejected ownership proof"),
       );
       check(externalLookups === 0, "profile handoff made an unexpected HTTPS profile lookup");
+
+      lightningFixture = await (await fetchLocal("/signed-lightning-fixture")).json();
+      registry.add_profile(JSON.stringify(lightningFixture.signed));
+      const lightning = lightningFixture.signed.profile;
+      const lightningRequest = {alias: lightning.alias, amount_sats: 2500, network: "signet", rail: "lightning"};
+      const invoice = await chain.prepare_lightning_handoff_async(
+        lightningRequest, lightning.identity_pubkey, lightningFixture.receiver
+      );
+      check(invoice.payment_uri === lightningFixture.invoice && invoice.proof.source === "signed_profile",
+        "browser did not return the verified Signet invoice");
+      await chain.prepare_lightning_handoff_async(
+        {...lightningRequest, network: "testnet"}, lightning.identity_pubkey, lightningFixture.receiver
+      ).then(
+        () => { throw new Error("browser accepted the wrong BOLT11 network"); },
+        error => check(error?.code === "HandoffRejected", "expected a rejected BOLT11 network"),
+      );
     }
 
     const resolvedQuote = await quote(alias, 1);
@@ -126,9 +158,13 @@ const server = createServer(async (request, response) => {
       response.end(html);
       return;
     }
-    if (signedProfileBuild && request.url === "/signed-onchain-fixture") {
+    const fixturePath = {
+      "/signed-onchain-fixture": "sdk-signed-onchain.json",
+      "/signed-lightning-fixture": "sdk-signed-lightning.json",
+    }[request.url];
+    if (signedProfileBuild && fixturePath) {
       response.setHeader("Content-Type", "application/json");
-      response.end(await readFile(new URL("../../satspath-conformance/vectors/sdk-signed-onchain.json", import.meta.url)));
+      response.end(await readFile(new URL("../../satspath-conformance/vectors/" + fixturePath, import.meta.url)));
       return;
     }
     const file = request.url.slice(1);

@@ -29,6 +29,8 @@ pub mod handoff;
 mod helpers;
 mod resolver;
 mod router;
+#[cfg(feature = "signed-profile-handoff")]
+mod sdk_lightning;
 mod ssrf;
 mod topic;
 pub mod types;

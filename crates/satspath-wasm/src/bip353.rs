@@ -101,7 +101,10 @@ impl Bip353Resolver {
         request: JsBip353HandoffRequest,
     ) -> Result<JsBip353Handoff, JsValue> {
         let request = decode_handoff_request(request.as_ref())?;
-        if request.rail == HandoffRail::Lightning {
+        if !matches!(
+            request.rail,
+            HandoffRail::Onchain | HandoffRail::SilentPayment
+        ) {
             return Err(bip353_error("UnsupportedRail", None));
         }
         satspath_core::validation::validate_amount_sats(request.amount_sats)

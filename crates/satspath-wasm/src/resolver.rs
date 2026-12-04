@@ -87,6 +87,17 @@ impl ChainResolver {
         Ok(js_sys::JSON::parse(&output)?.unchecked_into())
     }
 
+    /// Prepare a payable BOLT11 from a pinned Lightning Address profile.
+    #[cfg(feature = "signed-profile-handoff")]
+    pub async fn prepare_lightning_handoff_async(
+        &self,
+        request: crate::sdk_lightning::JsLightningRequest,
+        identity_pin: &str,
+        receiver_pin: &str,
+    ) -> Result<crate::sdk_lightning::JsLightningHandoff, JsValue> {
+        crate::sdk_lightning::prepare(self, request, identity_pin, receiver_pin).await
+    }
+
     #[wasm_bindgen(getter)]
     pub fn local_registry(&self) -> LocalRegistry {
         self.local_registry.clone()
@@ -222,7 +233,7 @@ impl HttpsWellKnownResolver {
             .map_err(|_| "invalid profile endpoint")?
             .pop_if_empty()
             .push(name);
-        let mut response = fetch_profile_response(&url).await?;
+        let mut response = fetch_public_response(&url, "profile").await?;
         if response.status() == 404 {
             // Older browser publishers used a .json suffix. Only a definitive
             // missing response may fall back to the previous path.
@@ -230,7 +241,7 @@ impl HttpsWellKnownResolver {
                 .map_err(|_| "invalid profile endpoint")?
                 .pop()
                 .push(&format!("{name}.json"));
-            response = fetch_profile_response(&url).await?;
+            response = fetch_public_response(&url, "profile").await?;
         }
         if !response.ok() {
             return Err(format!(
@@ -247,7 +258,7 @@ impl HttpsWellKnownResolver {
     }
 }
 
-async fn fetch_profile_response(url: &url::Url) -> Result<Response, String> {
+pub(crate) async fn fetch_public_response(url: &url::Url, label: &str) -> Result<Response, String> {
     crate::ssrf::validate_url(url.as_str())?;
 
     let options = RequestInit::new();
@@ -256,13 +267,13 @@ async fn fetch_profile_response(url: &url::Url) -> Result<Response, String> {
     options.set_credentials(RequestCredentials::Omit);
     options.set_signal(Some(&AbortSignal::timeout_with_u32(10_000)));
     let request = Request::new_with_str_and_init(url.as_str(), &options)
-        .map_err(|_| "invalid profile request")?;
+        .map_err(|_| format!("invalid {label} request"))?;
     let window = window().ok_or("browser window required")?;
     JsFuture::from(window.fetch_with_request(&request))
         .await
-        .map_err(|_| "profile request failed")?
+        .map_err(|_| format!("{label} request failed"))?
         .dyn_into()
-        .map_err(|_| "invalid profile response".into())
+        .map_err(|_| format!("invalid {label} response"))
 }
 
 fn public_signed_json(profile: &SignedPaymentProfile) -> Result<String, String> {

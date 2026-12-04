@@ -11,6 +11,9 @@ pub use satspath_core::bip353::resolve_bip353;
 
 pub mod sdk_handoff {
     pub use satspath_core::sdk_handoff::*;
+    pub use satspath_router::sdk_ark::{
+        prepare_ark_dns_handoff_at, resolve_ark_dns_handoff, ArkNetwork,
+    };
     pub use satspath_router::sdk_lightning::{
         prepare_lightning_handoff, resolve_lightning_handoff,
     };

@@ -18,21 +18,22 @@ pub enum HandoffRail {
     Onchain,
     SilentPayment,
     Lightning,
+    Ark,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct HandoffRequest {
+pub struct HandoffRequest<N = Network> {
     pub alias: String,
     pub amount_sats: u64,
-    pub network: Network,
+    pub network: N,
     pub rail: HandoffRail,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PreparedHandoff {
+pub struct PreparedHandoff<N = Network> {
     pub alias: String,
     pub amount_sats: u64,
-    pub network: Network,
+    pub network: N,
     pub rail: HandoffRail,
     pub payment_uri: String,
     pub proof: HandoffProof,
@@ -234,7 +235,9 @@ pub fn prepare_bip353_handoff_at(
                 .map_err(HandoffError::Rejected)?;
             format!("bitcoin:?sp={address}&amount={amount}")
         }
-        HandoffRail::Lightning => return Err(HandoffError::UnsupportedRail(request.rail)),
+        HandoffRail::Lightning | HandoffRail::Ark => {
+            return Err(HandoffError::UnsupportedRail(request.rail));
+        }
     };
     let expires_at = resolution.expires_at().ok_or_else(|| {
         HandoffError::Rejected(SatsPathError::Bip353("DNS expiry unavailable".into()))
@@ -257,7 +260,10 @@ pub fn prepare_bip353_handoff_at(
 pub async fn resolve_bip353_handoff(
     request: &HandoffRequest,
 ) -> Result<PreparedHandoff, HandoffError> {
-    if request.rail == HandoffRail::Lightning {
+    if !matches!(
+        request.rail,
+        HandoffRail::Onchain | HandoffRail::SilentPayment
+    ) {
         return Err(HandoffError::UnsupportedRail(request.rail));
     }
     crate::validation::validate_amount_sats(request.amount_sats)

@@ -1,22 +1,14 @@
 //! Amount-bound Lightning Address handoffs for the native SDK.
 
 use bitcoin::Network;
-use lightning_invoice::Bolt11Invoice;
 use satspath_core::{
-    ownership::{OwnershipProof, ProofType, VerificationStatus},
-    sdk_handoff::{
-        validate_pinned_profile_at, HandoffError, HandoffProof, HandoffRail, HandoffRequest,
-        PreparedHandoff,
-    },
+    sdk_handoff::{HandoffError, HandoffRequest, PreparedHandoff},
+    sdk_lightning::lightning_handoff_terms_at,
     PaymentMethod, ProfileResolver, SatsPathError, SignedPaymentProfile,
 };
-use secp256k1::PublicKey;
 use std::future::Future;
 
-use crate::lightning::{
-    fetch_lightning_ownership_page, fetch_verified_method_invoice, lightning_ownership_body,
-    lightning_ownership_url,
-};
+use crate::lightning::{fetch_lightning_ownership_page, fetch_verified_method_invoice};
 
 /// Resolve a pinned profile, refresh the receiver proof, and fetch its exact BOLT11 invoice.
 pub async fn resolve_lightning_handoff(
@@ -66,131 +58,27 @@ where
     Invoice: FnOnce(PaymentMethod, u64, &'static str) -> InvoiceFuture,
     InvoiceFuture: Future<Output = anyhow::Result<String>>,
 {
-    use SatsPathError::{InvalidPaymentPointer, InvalidPublicKey, OwnershipProofInvalid};
-    let now = chrono::Utc::now().timestamp();
-    if request.rail != HandoffRail::Lightning {
-        return Err(HandoffError::UnsupportedRail(request.rail));
-    }
-    let alias = validate_pinned_profile_at(request, signed, identity_pin, now)?;
+    let now = || chrono::Utc::now().timestamp();
+    let terms = lightning_handoff_terms_at(request, signed, identity_pin, receiver_pin, now())?;
     let network = match request.network {
         Network::Bitcoin => "mainnet",
         Network::Testnet => "testnet",
         Network::Signet => "signet",
         Network::Regtest => "regtest",
-        _ => {
-            return Err(HandoffError::InvalidRequest(InvalidPaymentPointer(
-                "unsupported BOLT11 network".into(),
-            )));
-        }
+        _ => return Err(HandoffError::UnsupportedRail(request.rail)),
     };
-    satspath_core::validation::validate_compressed_pubkey(receiver_pin)
-        .map_err(HandoffError::InvalidRequest)?;
-    let receiver = receiver_pin
-        .parse::<PublicKey>()
-        .map_err(|error| HandoffError::InvalidRequest(InvalidPublicKey(error.to_string())))?;
-    let profile = &signed.profile;
-    let mut methods = profile.methods.iter().filter(|method| matches!(
-        method,
-        PaymentMethod::Lightning {
-            lightning_address: Some(_), receiver_pubkey: Some(key), lnurl: None, bolt12: None, ..
-        } if key.parse::<PublicKey>().ok() == Some(receiver)
-    ));
-    let method = methods
-        .next()
-        .filter(|_| methods.next().is_none())
-        .ok_or_else(|| {
-            HandoffError::Rejected(InvalidPaymentPointer(
-                "profile must have exactly one Lightning Address for the receiver pin".into(),
-            ))
-        })?;
-    let descriptor = method.ownership_descriptor();
-    let mut proofs = profile
-        .method_verifications
-        .iter()
-        .filter(|proof| proof.method_descriptor == descriptor);
-    let invalid_proof = || {
-        HandoffError::Rejected(OwnershipProofInvalid(
-            "Lightning method requires one current receiver-bound well-known proof".into(),
-        ))
-    };
-    let verification = proofs
-        .next()
-        .filter(|_| proofs.next().is_none())
-        .ok_or_else(invalid_proof)?;
-    let VerificationStatus::Verified {
-        proof_type: ProofType::LightningAddressChallenge,
-        verified_at,
-        expires_at,
-        proof: OwnershipProof::WellKnownChallenge { url, nonce, .. },
-    } = &verification.status
-    else {
-        return Err(invalid_proof());
-    };
-    if *verified_at > now || !lightning_ownership_url(method).is_ok_and(|expected| expected == *url)
-    {
-        return Err(invalid_proof());
-    }
-    let validity = profile.expires_at.into_iter().chain(*expires_at).min();
-    let check_freshness = |time| {
-        if validity.is_some_and(|expiry| time >= expiry) {
-            Err(HandoffError::Rejected(SatsPathError::OwnershipProofExpired))
-        } else {
-            Ok(())
-        }
-    };
-    check_freshness(now)?;
-    let body = fetch_proof(url.clone()).await.map_err(|error| {
-        HandoffError::Resolution(SatsPathError::NetworkError(error.to_string()))
-    })?;
-    if !lightning_ownership_body(method, &profile.identity_pubkey, nonce)
-        .is_ok_and(|expected| expected == body)
-    {
-        return Err(invalid_proof());
-    }
-    let now = chrono::Utc::now().timestamp();
-    check_freshness(now)?;
-    satspath_core::verify_method_verification(
-        method,
-        &profile.identity_pubkey,
-        verification,
-        now,
-        Some(&body),
-    )
-    .map_err(HandoffError::Rejected)?;
-    let rejected =
-        |error: anyhow::Error| HandoffError::Rejected(InvalidPaymentPointer(error.to_string()));
-    let payload = fetch_invoice(method.clone(), request.amount_sats, network)
+    let body = fetch_proof(terms.ownership_url().to_owned())
         .await
-        .map_err(rejected)?;
-    let now = chrono::Utc::now().timestamp();
-    check_freshness(now)?;
-    crate::handoff::validate_payload_at(
-        method,
-        &payload,
-        network,
-        Some(request.amount_sats),
-        now as u64,
-    )
-    .map_err(rejected)?;
-    let invoice_expiry = payload
-        .parse::<Bolt11Invoice>()
-        .map_err(|error| HandoffError::Rejected(InvalidPaymentPointer(error.to_string())))?
-        .expires_at()
-        .and_then(|expiry| i64::try_from(expiry.as_secs()).ok())
-        .ok_or_else(|| {
-            HandoffError::Rejected(InvalidPaymentPointer("invalid invoice expiry".into()))
+        .map_err(|error| {
+            HandoffError::Resolution(SatsPathError::NetworkError(error.to_string()))
         })?;
-    Ok(PreparedHandoff {
-        alias,
-        amount_sats: request.amount_sats,
-        network: request.network,
-        rail: HandoffRail::Lightning,
-        payment_uri: payload,
-        proof: HandoffProof::SignedProfile {
-            identity_pubkey: profile.identity_pubkey.clone(),
-            expires_at: Some(validity.map_or(invoice_expiry, |expiry| expiry.min(invoice_expiry))),
-        },
-    })
+    let verified = terms.verify_ownership_at(&body, now())?;
+    let payload = fetch_invoice(verified.method().clone(), request.amount_sats, network)
+        .await
+        .map_err(|error| {
+            HandoffError::Rejected(SatsPathError::InvalidPaymentPointer(error.to_string()))
+        })?;
+    verified.finish_at(payload, now())
 }
 
 #[cfg(test)]
@@ -199,6 +87,12 @@ mod tests {
     use crate::lightning_tests::bound_invoice;
     use lightning_invoice::Currency;
     use satspath_core::{crypto::sign_profile, ownership::attach_well_known_proof, PaymentProfile};
+    use satspath_core::{
+        ownership::{ProofType, VerificationStatus},
+        sdk_handoff::{HandoffProof, HandoffRail},
+        sdk_lightning::{lightning_ownership_body, lightning_ownership_url},
+    };
+    use secp256k1::PublicKey;
     use secp256k1::{Secp256k1, SecretKey};
 
     async fn with_fixtures(

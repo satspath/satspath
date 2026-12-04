@@ -299,3 +299,14 @@ node key. The SDK refreshes the receiver-bound well-known proof, requests an
 invoice, and checks its payee, network, amount and expiry. The result contains a
 BOLT11 invoice in `payment_uri` and the earliest expiry of the invoice, proof
 and profile.
+
+The optional browser build also exposes
+`ChainResolver.prepare_lightning_handoff_async(request, identityPin, receiverPin)`.
+The profile, ownership and LNURL endpoints require CORS. The invoice callback
+uses the same HTTPS origin as the Lightning Address metadata. Rust and WASM
+apply the same proof and signed BOLT11 checks.
+
+For native Ark, use `HandoffRequest<ArkNetwork>` with `HandoffRail::Ark` and
+call `satspath_sdk::sdk_handoff::resolve_ark_dns_handoff` with the ASP origin
+and its independent operator pin. The result preserves the exact Ark network,
+including Mutinynet, and the verifier checks the DNS proof and ASP VTXO limits.
