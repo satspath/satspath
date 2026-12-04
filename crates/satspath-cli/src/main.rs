@@ -94,13 +94,13 @@ enum Command {
     /// Decode a SatsPath payment URI
     Decode { uri: String },
 
-    /// Independently check an on-chain quote against payer-supplied bounds. Never approves or pays.
+    /// Independently check an on-chain or BOLT11 quote against payer-supplied bounds.
     CheckHandoff {
         /// JSON QuoteResponse emitted by a daemon or CLI.
         quote_file: std::path::PathBuf,
         #[arg(long)]
         recipient: String,
-        /// Expected address obtained from independently verified resolution.
+        /// Expected on-chain address or compressed BOLT11 receiver public key from independently verified resolution.
         #[arg(long)]
         destination: String,
         #[arg(long)]
