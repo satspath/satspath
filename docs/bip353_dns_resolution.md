@@ -207,11 +207,12 @@ reported network and dust limit. A published amount must match the requested
 amount. The emitted BIP-321 URI carries the address and exact amount for a
 wallet to confirm. This command supports test-network handoffs.
 
-To check public DNSSEC on `satspath.com` and discover the Arkade ASP on
-Mutinynet, run the **Daemon End-to-End Suite** manually in GitHub Actions with
-`run_public_handoffs` enabled. The discovery test uses the router's HTTPS
-client. To exercise the full CLI handoff, also supply `ark_alias` and
-`ark_operator_key`. The operator key must come from an independent source.
+Run the **Daemon End-to-End Suite** manually in GitHub Actions with
+`run_public_handoffs` enabled to test the public Arkade ASP on Mutinynet with
+the router's HTTPS client. Supply `satspath_dns_aliases` to also check the
+public DNSSEC delegation and resolve those names in strict mode. To exercise
+the full Ark CLI handoff, supply `ark_alias` and `ark_operator_key`. The
+operator key must come from an independent source.
 
 ### Optional SatsPath profile pointer extension
 
