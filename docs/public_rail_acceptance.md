@@ -27,15 +27,13 @@ or private keys.
 When all three persistent Lightning values are empty, public acceptance uses
 an isolated Core Lightning node on Signet. The job serves a freshly signed
 profile, an ownership proof and an LNURL callback through a Cloudflare Quick
-Tunnel. If Cloudflare cannot provision a hostname, it uses Pinggy and checks
-the [published SSH host fingerprint](https://pinggy.io/). It verifies an exact
-2,500-sat invoice and closes the tunnel at the end of the job. A partially
-configured persistent fixture fails the checks.
+Tunnel. It checks an exact 2,500-sat invoice and closes the tunnel at the end
+of the job. It retries temporary provisioning failures with backoff. A
+partially configured persistent fixture fails the checks.
 
 To test a branch before merging, dispatch the Daemon End-to-End Suite with
 `public_onchain_alias`, `ark_alias` and `ark_operator_key`. To test just the
-disposable Lightning fixture, provide `ephemeral_lightning=true`. Set
-`lightning_tunnel=pinggy` to test that tunnel directly.
+disposable Lightning fixture, provide `ephemeral_lightning=true`.
 
 When choosing a new DNS provider, use the manual Daemon End-to-End Suite input
 `probe_dnssec_domains` to check that each authoritative zone has a public,

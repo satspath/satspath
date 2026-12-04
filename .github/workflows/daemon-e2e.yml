@@ -11,13 +11,6 @@ on:
         description: Run only the HTTPS smoke test with a disposable Signet receiver
         type: boolean
         default: false
-      lightning_tunnel:
-        description: Temporary HTTPS provider for the Lightning smoke test
-        type: choice
-        options:
-          - auto
-          - pinggy
-        default: auto
       public_onchain_alias:
         description: Run full public acceptance with this Signet on-chain alias and the Ark inputs
         type: string
@@ -281,7 +274,6 @@ jobs:
     uses: ./.github/workflows/public-rail-acceptance.yml
     with:
       ephemeral_lightning_only: ${{ inputs.ephemeral_lightning }}
-      lightning_tunnel: ${{ inputs.lightning_tunnel }}
       onchain_alias: ${{ inputs.public_onchain_alias }}
       ark_alias: ${{ inputs.ark_alias }}
       ark_operator_key: ${{ inputs.ark_operator_key }}
