@@ -33,6 +33,11 @@ jobs:
       - run: cargo test -p satspath-core --test dnssec_integration shared_bip353_proof
       - run: node crates/satspath-wasm/scripts/build-package.mjs pkg/release
       - run: node crates/satspath-wasm/tests/typecheck-quickstart.mjs pkg/release
+      - name: Install Chrome for the browser smoke test
+        id: chrome
+        uses: browser-actions/setup-chrome@4f8e94349a351df0f048634f25fec36c3c91eded # v2.1.1
       - run: node crates/satspath-wasm/tests/browser-smoke.mjs pkg/release
+        env:
+          CHROMIUM: ${{ steps.chrome.outputs.chrome-path }}
       - run: npm ci --prefix examples/wasm-vite
       - run: npm run build --prefix examples/wasm-vite
