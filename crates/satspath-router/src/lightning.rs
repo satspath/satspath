@@ -639,7 +639,22 @@ pub fn validate_bolt11_invoice_for_network(
 ) -> anyhow::Result<ValidatedInvoice> {
     let invoice = Bolt11Invoice::from_str(bolt11)
         .map_err(|e| anyhow::anyhow!("failed to parse BOLT11 invoice: {e:?}"))?;
+    let now = chrono::Utc::now().timestamp().max(0) as u64;
+    let amount_msats =
+        validate_parsed_bolt11_invoice(&invoice, expected_msats, expected_network, now)?;
+    Ok(ValidatedInvoice {
+        bolt11: bolt11.to_string(),
+        amount_msats,
+        is_fresh: true,
+    })
+}
 
+pub(crate) fn validate_parsed_bolt11_invoice(
+    invoice: &Bolt11Invoice,
+    expected_msats: u64,
+    expected_network: Option<bitcoin::Network>,
+    now: u64,
+) -> anyhow::Result<u64> {
     if expected_msats == 0
         || expected_msats > satspath_core::validation::MAX_PREVIEW_AMOUNT_SATS * 1000
     {
@@ -665,16 +680,13 @@ pub fn validate_bolt11_invoice_for_network(
     }
 
     // LNURL-02: check expiry
-    let is_fresh = !invoice.is_expired();
-    if !is_fresh {
+    if invoice
+        .expires_at()
+        .is_none_or(|expiry| expiry.as_secs() <= now)
+    {
         anyhow::bail!("invoice has expired and cannot be paid");
     }
-
-    Ok(ValidatedInvoice {
-        bolt11: bolt11.to_string(),
-        amount_msats: invoice_msats,
-        is_fresh,
-    })
+    Ok(invoice_msats)
 }
 
 // ─── BOLT11 invoice amount verification ───────────────────────────────────────

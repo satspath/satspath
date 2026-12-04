@@ -4,7 +4,7 @@ use bitcoin::secp256k1::XOnlyPublicKey;
 use satspath_core::{privacy::canonical_identifier, PaymentMethod, Result};
 
 use crate::{
-    ark_receive::decode_ark_address, handoff::validate_payload, PaymentRail, PaymentUrgency,
+    ark_receive::decode_ark_address, handoff::validate_payload_at, PaymentRail, PaymentUrgency,
     QuoteResponse, SenderCapabilities,
 };
 
@@ -103,7 +103,14 @@ pub fn select_lowest_direct_fee<'a>(
                 }
                 _ => return None,
             };
-            validate_payload(method, qr, request.network, Some(request.amount_sats)).ok()?;
+            validate_payload_at(
+                method,
+                qr,
+                request.network,
+                Some(request.amount_sats),
+                request.now,
+            )
+            .ok()?;
             Some(DirectFeeSelection {
                 rail,
                 quote,

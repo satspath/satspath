@@ -244,6 +244,7 @@ The witness protocol requires a $K$-of-$N$ threshold (e.g. 2-of-3 or 3-of-5). If
 | **`crates/satspath-core`** | Canonical JSON, Schnorr crypto, Merkle log, Sparse Merkle state map, resolvers | **IMPLEMENTED** |
 | **`crates/satspath-handoff`** | Strict payment handoff payload validation (BIP-21, BOLT11, network/amount bounds) | **IMPLEMENTED** |
 | **`crates/satspath-router`** | Routing engine, fee consensus, BOLT12 handling, BIP-352 Silent Payments, Ark | **IMPLEMENTED** |
+| **`crates/satspath-sdk`** | Native Rust SDK for DNSSEC resolution, handoff validation, and direct fee comparison | **IMPLEMENTED** |
 | **`crates/satspath-cli`** | Reference command-line client for development and preview flows | **IMPLEMENTED** |
 | **`crates/satspathd`** | Server daemon, REST API, transparency endpoint, token-bucket rate limiting | **IMPLEMENTED** |
 | **`crates/satspath-witness`** | Witness/cosigning library and `satspath-gossip` monitor binary; daemon quorum integration pending | **COMPONENTS IMPLEMENTED** |

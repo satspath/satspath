@@ -11,7 +11,7 @@ jobs:
   public-rail-acceptance:
     uses: ./.github/workflows/public-rail-acceptance.yml
 
-  publish-crates:
+  package-rust:
     needs: public-rail-acceptance
     runs-on: ubuntu-latest
     permissions:
@@ -24,25 +24,26 @@ jobs:
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # stable
         with:
           toolchain: stable
-      - name: Publish satspath-core
-        run: cargo publish -p satspath-core --no-verify
+      - name: Package Rust and run the extracted SDK in a clean project
+        run: |
+          cargo generate-lockfile
+          bash bin/build-rust-sdk "$RUNNER_TEMP/satspath-rust"
+      - name: Check Rust release version
         env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-      - name: Publish satspath-router
-        run: cargo publish -p satspath-router --no-verify
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-      - name: Publish satspath-cli
-        run: cargo publish -p satspath-cli --no-verify
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(jq -er .version "$RUNNER_TEMP/satspath-rust/provenance.json")
+          test "$RELEASE_TAG" = "v$version"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: satspath-rust-release
+          path: ${{ runner.temp }}/satspath-rust
 
-  publish-wasm:
+  package-wasm:
     needs: public-rail-acceptance
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -62,9 +63,11 @@ jobs:
       - run: cargo generate-lockfile
       - run: node crates/satspath-wasm/scripts/build-package.mjs pkg/release
       - run: node crates/satspath-wasm/tests/typecheck-quickstart.mjs pkg/release
+      - uses: browser-actions/setup-chrome@4f8e94349a351df0f048634f25fec36c3c91eded # v2.1.1
+        id: chrome
       - run: node crates/satspath-wasm/tests/browser-smoke.mjs pkg/release
-      - run: npm ci --prefix examples/wasm-vite
-      - run: npm run build --prefix examples/wasm-vite
+        env:
+          CHROMIUM: ${{ steps.chrome.outputs.chrome-path }}
       - name: Pack and check release version
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
@@ -75,14 +78,59 @@ jobs:
           mkdir -p "$RUNNER_TEMP/satspath-wasm"
           cp Cargo.lock "$RUNNER_TEMP/satspath-wasm/"
           npm pack ./pkg/release --pack-destination "$RUNNER_TEMP/satspath-wasm"
+          bash bin/test-wasm-package "$RUNNER_TEMP/satspath-wasm/satspath-wasm-$version.tgz"
+          jq -n --arg version "$version" --arg sha "$(git rev-parse HEAD)" \
+            '{version: $version, source_sha: $sha, ecosystem: "npm"}' >"$RUNNER_TEMP/satspath-wasm/provenance.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: satspath-wasm-release
+          path: ${{ runner.temp }}/satspath-wasm
+
+  publish-crates:
+    needs: [package-rust, package-wasm]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # stable
+        with:
+          toolchain: stable
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: satspath-rust-release
+          path: ${{ runner.temp }}/satspath-rust
+      - name: Publish Rust crates in dependency order
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$(jq -er .source_sha "$RUNNER_TEMP/satspath-rust/provenance.json")" = "$GITHUB_SHA"
+          cp "$RUNNER_TEMP/satspath-rust/Cargo.lock" Cargo.lock
+          for crate in satspath-handoff satspath-pqc satspath-core satspath-router satspath-swaps satspath-sdk satspath-cli; do
+            cargo publish --locked -p "$crate" --no-verify
+          done
+
+  publish-wasm:
+    needs: [package-rust, package-wasm]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@1e60f620b9541d16bece96c5465dc8ee9832be0b # v4.0.3
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: satspath-wasm-release
           path: ${{ runner.temp }}/satspath-wasm
       - name: Publish package with npm provenance
         run: |
           set -euo pipefail
-          version="$(node -p "require('./pkg/release/package.json').version")"
+          test "$(jq -er .source_sha "$RUNNER_TEMP/satspath-wasm/provenance.json")" = "$GITHUB_SHA"
+          version=$(jq -er .version "$RUNNER_TEMP/satspath-wasm/provenance.json")
           dist_tag=latest
           if [[ "$version" == *-* ]]; then dist_tag=next; fi
           npm publish "$RUNNER_TEMP/satspath-wasm/satspath-wasm-$version.tgz" \
