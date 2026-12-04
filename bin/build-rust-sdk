@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+destination=${1:?usage: bash bin/build-rust-sdk OUTPUT_DIR}
+mkdir -p "$destination"
+destination=$(realpath "$destination")
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+
+packages=(satspath-handoff satspath-pqc satspath-core satspath-router satspath-swaps satspath-sdk satspath-cli)
+version=$(cargo metadata --locked --no-deps --format-version 1 |
+  jq -er '.packages[] | select(.name == "satspath-sdk") | .version')
+package_args=()
+for package in "${packages[@]}"; do
+  package_args+=(-p "$package")
+done
+cargo package --locked --no-verify --target-dir "$scratch/pack" "${package_args[@]}"
+
+mkdir "$scratch/consumer" "$scratch/consumer/src"
+cp crates/satspath-sdk/examples/validate_handoff.rs "$scratch/consumer/src/main.rs"
+manifest="$scratch/consumer/Cargo.toml"
+cat >"$manifest" <<EOF
+[package]
+name = "satspath-sdk-consumer"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+satspath-sdk = "=$version"
+
+[patch.crates-io]
+EOF
+for package in "${packages[@]}"; do
+  archive="$scratch/pack/package/$package-$version.crate"
+  tar -xzf "$archive" -C "$scratch"
+  printf '%s = { path = "%s/%s-%s" }\n' "$package" "$scratch" "$package" "$version" >>"$manifest"
+  cp "$archive" "$destination/"
+done
+cargo run --quiet --manifest-path "$manifest"
+cp Cargo.lock "$destination/"
+jq -n --arg version "$version" --arg sha "$(git rev-parse HEAD)" \
+  '{version: $version, source_sha: $sha, ecosystem: "cargo"}' >"$destination/provenance.json"
