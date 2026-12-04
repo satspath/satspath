@@ -19,6 +19,7 @@ pub enum HandoffRail {
     SilentPayment,
     Lightning,
     Ark,
+    Bolt12,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -235,7 +236,7 @@ pub fn prepare_bip353_handoff_at(
                 .map_err(HandoffError::Rejected)?;
             format!("bitcoin:?sp={address}&amount={amount}")
         }
-        HandoffRail::Lightning | HandoffRail::Ark => {
+        HandoffRail::Lightning | HandoffRail::Ark | HandoffRail::Bolt12 => {
             return Err(HandoffError::UnsupportedRail(request.rail));
         }
     };

@@ -323,3 +323,8 @@ For native Ark, use `HandoffRequest<ArkNetwork>` with `HandoffRail::Ark` and
 call `satspath_sdk::sdk_handoff::resolve_ark_dns_handoff` with the ASP origin
 and its independent operator pin. The result preserves the exact Ark network,
 including Mutinynet, and the verifier checks the DNS proof and ASP VTXO limits.
+
+For a DNSSEC BOLT12 offer in native Rust, use `HandoffRail::Bolt12` with
+`resolve_bolt12_dns_handoff`. The configured HTTPS gateway returns the invoice.
+The SDK returns it in the same handoff shape and limits its validity to the
+earliest DNS, offer or invoice expiry.
