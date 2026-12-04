@@ -54,7 +54,10 @@ jobs:
       - run: |
           set -euo pipefail
           result=0
-          doh=(--fail --silent --show-error --max-time 15 --get https://dns.google/resolve)
+          query() {
+            curl --fail --silent --show-error --max-time 8 --get https://dns.google/resolve \
+              --data-urlencode "name=$1" --data-urlencode "type=$2" --data-urlencode do=1
+          }
           read -r -a domains <<< "$DNSSEC_PROBE_DOMAINS"
           for domain in "${domains[@]}"; do
             if [[ ! "$domain" =~ ^[[:alnum:]][[:alnum:].-]*\.[[:alpha:]]{2,}$ ]]; then
@@ -62,7 +65,7 @@ jobs:
               result=1
               continue
             fi
-            if ! answer=$(curl "${doh[@]}" --data-urlencode "name=$domain" --data-urlencode type=DS --data-urlencode do=1 |
+            if ! answer=$(query "$domain" DS |
               jq --arg domain "$domain" '{domain: $domain, status: .Status, authenticated: .AD,
                 ds_records: ([.Answer[]? | select(.type == 43)] | length)}'); then
               printf '::error::Public DNSSEC lookup failed for %s\n' "$domain"
@@ -70,10 +73,24 @@ jobs:
               continue
             fi
             printf '%s\n' "$answer"
-            jq -e '.status == 0 and .authenticated and .ds_records > 0' <<< "$answer" >/dev/null || {
+            if ! jq -e '.status == 0 and .authenticated and .ds_records > 0' <<< "$answer" >/dev/null; then
               printf '::error::No authenticated public DS for %s\n' "$domain"
+              for record in NS CDS; do
+                query "$domain" "$record" |
+                  jq --arg domain "$domain" --arg record "$record" '
+                    ($record | if . == "NS" then 2 else 59 end) as $type |
+                    {domain: $domain, query: $record, status: .Status,
+                      records: [.Answer[]? | select(.type == $type) | .data]}' || true
+              done
+              if [[ "$domain" =~ ^[[:alnum:]][[:alnum:]-]*\.com$ ]]; then
+                curl --fail --silent --show-error --max-time 8 \
+                  "https://rdap.verisign.com/com/v1/domain/$domain" |
+                  jq '{registrar: [.entities[]? | select(.roles | index("registrar")) |
+                      {handle, name: [.vcardArray[1][]? | select(.[0] == "fn") | .[3]] | first}],
+                      delegation_signed: .secureDNS.delegationSigned}' || true
+              fi
               result=1
-            }
+            fi
           done
           exit "$result"
 
