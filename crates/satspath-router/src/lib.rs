@@ -5,6 +5,8 @@ pub mod ark_receive;
 pub mod ark_routes;
 pub mod bip353_preview;
 pub mod bolt12;
+#[cfg(feature = "std")]
+pub mod bolt12_dns_handoff;
 pub mod direct_fees;
 pub mod fees;
 pub mod handoff;

@@ -397,6 +397,14 @@ enum DnsCommand {
         #[arg(long)]
         network: bitcoin::Network,
     },
+    /// Resolve a DNSSEC BOLT12 offer and request an exact test-network invoice.
+    Bolt12Handoff {
+        name: String,
+        #[arg(long)]
+        amount_sats: u64,
+        #[arg(long)]
+        network: bitcoin::Network,
+    },
     /// Check and parse DNSSEC records for a namespace
     Check {
         /// The domain (e.g., example.com) to check the _satspath record for.
@@ -732,6 +740,19 @@ async fn main() -> Result<()> {
                 amount_sats,
                 network,
             } => commands::cmd_dns_silent_handoff(&name, amount_sats, network).await?,
+            DnsCommand::Bolt12Handoff {
+                name,
+                amount_sats,
+                network,
+            } => {
+                let handoff = satspath_router::bolt12_dns_handoff::resolve_bolt12_dns_handoff(
+                    &name,
+                    amount_sats,
+                    network,
+                )
+                .await?;
+                println!("{}", serde_json::to_string(&handoff)?);
+            }
             DnsCommand::Check { domain } => {
                 println!("Validating DNSSEC delegation for domain: {}", domain);
                 println!("Feature coming soon!");
