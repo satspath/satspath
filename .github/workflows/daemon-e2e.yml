@@ -46,6 +46,7 @@ jobs:
       - run: |
           set -euo pipefail
           result=0
+          doh=(--fail --silent --show-error --max-time 15 --get https://dns.google/resolve)
           read -r -a domains <<< "$DNSSEC_PROBE_DOMAINS"
           for domain in "${domains[@]}"; do
             if [[ ! "$domain" =~ ^[[:alnum:]][[:alnum:].-]*\.[[:alpha:]]{2,}$ ]]; then
@@ -53,7 +54,7 @@ jobs:
               result=1
               continue
             fi
-            if ! answer=$(curl --fail --silent --show-error --max-time 15 --get +              https://dns.google/resolve --data-urlencode "name=$domain" +              --data-urlencode type=DS --data-urlencode do=1 |
+            if ! answer=$(curl "${doh[@]}" --data-urlencode "name=$domain" --data-urlencode type=DS --data-urlencode do=1 |
               jq --arg domain "$domain" '{domain: $domain, status: .Status, authenticated: .AD,
                 ds_records: ([.Answer[]? | select(.type == 43)] | length)}'); then
               printf '::error::Public DNSSEC lookup failed for %s\n' "$domain"
