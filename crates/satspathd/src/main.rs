@@ -172,6 +172,8 @@ async fn run() -> Result<()> {
     let rate_limiter = Arc::new(rate_limit::RateLimiter::new(rate_limiter_config));
 
     let state = AppState {
+        #[cfg(test)]
+        alias_test_client: None,
         p2p: p2p::Bridge::new(cli.p2p),
         home,
         bind,
@@ -199,6 +201,7 @@ async fn run() -> Result<()> {
         rate_limiter,
         is_tls,
     };
+    handlers::onboarding::recover_registration_wallet(&state)?;
 
     let tls_config = if let (Some(cert), Some(key)) = (tls_cert_path, tls_key_path) {
         Some((cert, key))
@@ -258,6 +261,7 @@ mod tests {
 
     fn test_state(home: &Path) -> AppState {
         AppState {
+            alias_test_client: None,
             p2p: crate::p2p::Bridge::new(false),
             home: home.to_owned(),
             bind: "127.0.0.1:0".parse().unwrap(),
@@ -748,6 +752,95 @@ mod tests {
     }
 
     #[test]
+    fn lightning_proof_attachment_binds_receiver_and_drops_proof_on_replacement() {
+        use crate::handlers::profile::{attach_method_proof_with_page, update_profile_methods};
+        use satspath_core::{attach_well_known_proof, ProofType};
+        use satspath_router::lightning::{lightning_ownership_body, lightning_ownership_url};
+
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_state(dir.path());
+        let mut wallet = load_or_create_identity(dir.path()).unwrap();
+        wallet.alias = Some("alice@example.com".into());
+        save_wallet(dir.path(), &wallet).unwrap();
+        let receiver = generate_identity_keypair().public_key.to_string();
+        let response = update_profile_methods(
+            &state,
+            serde_json::from_value(serde_json::json!({
+                "lightning_address": "Alice@example.com",
+                "lightning_receiver_pubkey": receiver,
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let signed = response.signed_profile.unwrap();
+        let method = signed.profile.methods.first().unwrap();
+        let identity = &signed.profile.identity_pubkey;
+        let nonce = "0123456789abcdef0123456789abcdef";
+        let url = lightning_ownership_url(method).unwrap();
+        assert_eq!(
+            url,
+            "https://example.com/.well-known/satspath/lightning/Alice"
+        );
+        let body = lightning_ownership_body(method, identity, nonce).unwrap();
+        assert!(body.contains(&format!("receiver_pubkey={receiver}\n")));
+        assert!(body.contains("lightning_address=Alice@example.com\n"));
+        let issued = now() - 10;
+        let verification = attach_well_known_proof(
+            method,
+            identity,
+            ProofType::LightningAddressChallenge,
+            &url,
+            nonce,
+            &body,
+            issued,
+            Some(issued + 3600),
+        )
+        .unwrap();
+        let proof = || {
+            serde_json::from_value(serde_json::json!({
+                "verification": verification.clone()
+            }))
+            .unwrap()
+        };
+        assert!(attach_method_proof_with_page(&state, proof(), None).is_err());
+        assert!(attach_method_proof_with_page(&state, proof(), Some("changed")).is_err());
+
+        let response = attach_method_proof_with_page(&state, proof(), Some(&body)).unwrap();
+        assert_eq!(
+            response
+                .signed_profile
+                .unwrap()
+                .profile
+                .method_verifications,
+            vec![verification.clone()]
+        );
+        assert!(attach_method_proof_with_page(&state, proof(), Some(&body)).is_err());
+
+        let replacement = generate_identity_keypair().public_key.to_string();
+        let response = update_profile_methods(
+            &state,
+            serde_json::from_value(serde_json::json!({ "lightning_receiver_pubkey": replacement }))
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(response
+            .signed_profile
+            .unwrap()
+            .profile
+            .method_verifications
+            .is_empty());
+        assert!(attach_method_proof_with_page(&state, proof(), Some(&body)).is_err());
+
+        let response = update_profile_methods(
+            &state,
+            serde_json::from_value(serde_json::json!({ "lightning_address": "bob@example.com" }))
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(response.wallet.lightning_receiver_pubkey.is_none());
+    }
+
+    #[test]
     fn method_proof_attachment_renewal_preservation_and_invalidation() {
         use crate::handlers::profile::attach_method_proof;
         use crate::types::MethodProofRequest;
@@ -764,6 +857,7 @@ mod tests {
         wallet.onchain_address =
             Some(bitcoin::Address::p2wpkh(&pk, bitcoin::Network::Testnet).to_string());
         sign_and_store(dir.path(), &mut wallet, "devnet").unwrap();
+        wallet.alias = Some("Alice@Example.COM".into());
         save_wallet(dir.path(), &wallet).unwrap();
         let method = crate::types::build_methods(&wallet, "devnet")
             .into_iter()
@@ -782,10 +876,13 @@ mod tests {
         let response = attach_method_proof(
             &state,
             MethodProofRequest {
+                alias: Some("alice@example.com".into()),
                 verification: proof.clone(),
             },
         )
         .unwrap();
+        wallet = response.wallet;
+        assert_eq!(wallet.alias.as_deref(), Some("alice@example.com"));
         let profile = response.signed_profile.unwrap();
         assert_eq!(profile.profile.method_verifications, vec![proof.clone()]);
         assert!(satspath_core::evaluate_method_trust_for_profile(
@@ -797,9 +894,27 @@ mod tests {
         .is_verified());
         let store = TransactionalTransparencyStore::open(dir.path()).unwrap();
         let before = store.load_log().unwrap().events().len();
+        let wallet_before = std::fs::read(crate::config::wallet_path(dir.path())).unwrap();
+        assert!(
+            attach_method_proof(
+                &state,
+                MethodProofRequest {
+                    alias: Some("other@example.com".into()),
+                    verification: proof.clone(),
+                }
+            )
+            .is_err(),
+            "a differing alias must not silently target the primary profile"
+        );
+        assert_eq!(store.load_log().unwrap().events().len(), before);
+        assert_eq!(
+            std::fs::read(crate::config::wallet_path(dir.path())).unwrap(),
+            wallet_before
+        );
         assert!(attach_method_proof(
             &state,
             MethodProofRequest {
+                alias: None,
                 verification: proof
             }
         )
@@ -817,6 +932,7 @@ mod tests {
         attach_method_proof(
             &state,
             MethodProofRequest {
+                alias: None,
                 verification: renewal.clone(),
             },
         )
@@ -872,6 +988,7 @@ mod tests {
         attach_method_proof(
             &state,
             MethodProofRequest {
+                alias: None,
                 verification: renewed,
             },
         )
@@ -968,6 +1085,7 @@ mod tests {
                 attach_method_proof(
                     &state,
                     MethodProofRequest {
+                        alias: None,
                         verification: invalid
                     }
                 )
@@ -990,6 +1108,7 @@ mod tests {
         attach_method_proof(
             &state,
             MethodProofRequest {
+                alias: None,
                 verification: proof,
             },
         )
@@ -1052,6 +1171,7 @@ mod tests {
             ark_asp_pubkey: None,
             alias: Some("alice@example.com".into()),
             lightning_address: None,
+            lightning_receiver_pubkey: None,
             onchain_address: None,
             onchain_pubkey: None,
             silent_payment_address: None,
@@ -1475,6 +1595,7 @@ mod tests {
         };
         let addr = server.server_addr().to_ip().unwrap();
         let state = Arc::new(AppState {
+            alias_test_client: None,
             p2p: crate::p2p::Bridge::new(false),
             home,
             bind: addr,
@@ -1628,7 +1749,9 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(inspect["is_expired"], false);
-        assert_eq!(inspect["is_claimable"], false);
+        // Secure onboarding can start, but the legacy claim route still cannot
+        // treat admin authentication or an external profile as alias evidence.
+        assert_eq!(inspect["is_claimable"], true);
 
         let invites_path = home.join(satspath_core::invite_store::INVITES_FILE);
         let before = std::fs::read(&invites_path).unwrap();
@@ -1909,6 +2032,8 @@ mod tests {
             (reqwest::Method::PUT, "/v1/profile"),
             (reqwest::Method::POST, "/v1/profile/methods"),
             (reqwest::Method::POST, "/v1/profile/methods/proof"),
+            (reqwest::Method::POST, "/v1/onboarding/challenge"),
+            (reqwest::Method::POST, "/v1/onboarding/verify"),
             (reqwest::Method::POST, "/v1/profile/rotate-key"),
             (reqwest::Method::POST, "/v1/broadcast"),
             (reqwest::Method::POST, "/v1/p2p/resolve"),
@@ -2215,6 +2340,14 @@ mod tests {
             ("/v1/dns/resolve", ""),
             ("/v1/quote", "Authorization: Bearer test_token\r\n"),
             ("/v1/resolve", "Authorization: Bearer test_token\r\n"),
+            (
+                "/v1/onboarding/challenge",
+                "Authorization: Bearer test_token\r\n",
+            ),
+            (
+                "/v1/onboarding/verify",
+                "Authorization: Bearer test_token\r\n",
+            ),
         ] {
             let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
             let request = format!(
@@ -2248,7 +2381,7 @@ mod tests {
             .json()
             .await
             .unwrap();
-        assert_eq!(diag["total_payload_too_large"], 3);
+        assert_eq!(diag["total_payload_too_large"], 5);
         server.unblock();
         handle.abort();
     }

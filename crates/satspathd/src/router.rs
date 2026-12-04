@@ -12,7 +12,8 @@ use crate::handlers::{
         mark_notification_read_handler,
     },
     profile::{
-        attach_method_proof, create_challenge, profile_response, recover_profile_key,
+        attach_method_proof, attach_method_proof_with_page, create_challenge,
+        fetch_lightning_method_proof_page, profile_response, recover_profile_key,
         rotate_profile_key, update_profile, update_profile_methods, verify_challenge,
     },
     quote::{pay_response, quote_response},
@@ -65,6 +66,8 @@ pub(crate) fn route_template(path: &str) -> &'static str {
         "/v1/profile/recover" => "/v1/profile/recover",
         "/v1/profile/methods" => "/v1/profile/methods",
         "/v1/profile/methods/proof" => "/v1/profile/methods/proof",
+        "/v1/onboarding/challenge" => "/v1/onboarding/challenge",
+        "/v1/onboarding/verify" => "/v1/onboarding/verify",
         "/v1/resolve" => "/v1/resolve",
         "/v1/preview" => "/v1/preview",
         "/v1/quote" => "/v1/quote",
@@ -566,6 +569,27 @@ pub(crate) async fn handle_request(mut request: Request, state: &AppState) -> Re
                 Err(e) => read_error_with_status(StatusCode(400), e),
             }
         }
+        (Method::Post, "/v1/onboarding/challenge") => {
+            match read_json::<crate::handlers::onboarding::RegistrationRequest>(&mut request, state) {
+                Ok(body) => {
+                    let _guard = state.mutation_lock.lock().await;
+                    match crate::handlers::onboarding::create_registration(state, body) {
+                        Ok(response) => json_response(StatusCode(200), &response),
+                        Err(error) => json_error(StatusCode(400), error),
+                    }
+                },
+                Err(error) => handle_read_error(error),
+            }
+        }
+        (Method::Post, "/v1/onboarding/verify") => {
+            match read_json::<crate::handlers::onboarding::RegistrationVerifyRequest>(&mut request, state) {
+                Ok(body) => match crate::handlers::onboarding::verify_registration(state, body).await {
+                    Ok(response) => json_response(StatusCode(200), &response),
+                    Err(error) => json_error(StatusCode(400), error),
+                },
+                Err(error) => handle_read_error(error),
+            }
+        }
         (Method::Post, "/v1/profile/challenge") => {
             match read_json::<AliasRequest>(&mut request, state)
                 .and_then(|body| create_challenge(state, body))
@@ -593,12 +617,22 @@ pub(crate) async fn handle_request(mut request: Request, state: &AppState) -> Re
             }
         }
         (Method::Post, "/v1/profile/methods/proof") => {
-            let _guard = state.mutation_lock.lock().await;
-            match read_json::<MethodProofRequest>(&mut request, state)
-                .and_then(|body| attach_method_proof(state, body))
-            {
-                Ok(resp) => json_response(StatusCode(200), &resp),
-                Err(e) => read_error_with_status(StatusCode(400), e),
+            match read_json::<MethodProofRequest>(&mut request, state) {
+                Ok(body) => match fetch_lightning_method_proof_page(state, &body).await {
+                    Ok(page) => {
+                        let _guard = state.mutation_lock.lock().await;
+                        let result = match page.as_deref() {
+                            Some(page) => attach_method_proof_with_page(state, body, Some(page)),
+                            None => attach_method_proof(state, body),
+                        };
+                        match result {
+                            Ok(resp) => json_response(StatusCode(200), &resp),
+                            Err(error) => json_error(StatusCode(400), error),
+                        }
+                    }
+                    Err(error) => json_error(StatusCode(400), error),
+                },
+                Err(error) => handle_read_error(error),
             }
         }
         (Method::Post, "/v1/profile/rotate-key") => {
@@ -712,14 +746,20 @@ pub(crate) async fn handle_request(mut request: Request, state: &AppState) -> Re
                 Err(e) => handle_read_error(e),
             }
         }
-        (Method::Get, "/v1/invites") => json_result(StatusCode(200), list_invites_handler(state)),
+        (Method::Get, "/v1/invites") => {
+            let _guard = state.mutation_lock.lock().await;
+            json_result(StatusCode(200), list_invites_handler(state))
+        }
         (Method::Get, "/v1/invites/notifications") => {
+            let _guard = state.mutation_lock.lock().await;
             json_result(StatusCode(200), list_notifications_handler(state))
         }
         (Method::Post, "/v1/invites/notifications/read-all") => {
+            let _guard = state.mutation_lock.lock().await;
             json_result(StatusCode(200), mark_all_notifications_read_handler(state))
         }
         (Method::Post, p) if p.starts_with("/v1/invites/notifications/") => {
+            let _guard = state.mutation_lock.lock().await;
             let id = p
                 .trim_start_matches("/v1/invites/notifications/")
                 .trim_end_matches("/read");
