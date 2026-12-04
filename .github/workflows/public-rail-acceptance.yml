@@ -32,7 +32,7 @@ jobs:
           for name in SATSPATH_LIVE_ONCHAIN_ALIAS SATSPATH_LIVE_LIGHTNING_ALIAS \
             SATSPATH_LIVE_LIGHTNING_ADDRESS SATSPATH_LIVE_LIGHTNING_RECEIVER_KEY \
             SATSPATH_LIVE_ARK_ALIAS SATSPATH_LIVE_ARK_OPERATOR_KEY; do
-            if [[ -z "${!name}" ]]; then
+            if [[ -z "${!name:-}" ]]; then
               printf '::error::Missing repository variable %s\n' "$name"
               missing=1
             fi
