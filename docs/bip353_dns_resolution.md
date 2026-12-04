@@ -160,6 +160,24 @@ changes always require identity proof.
 A direct on-chain address in a record is treated as **rotating** and emits a
 privacy warning at publish time.
 
+## Prepare a direct on-chain handoff
+
+Publish a DNSSEC-signed TXT record for the BIP-353 name with a single on-chain
+instruction, such as `bitcoin:<network-appropriate-address>`. A published
+`amount` is optional. When present, it must match the payer's amount exactly.
+
+```bash
+satspath dns resolve ₿alice@example.com --onchain-amount-sats 1000 --network signet --json
+```
+
+Replace the example alias with a DNSSEC-signed name carrying a Signet address.
+Use `--network bitcoin` for Bitcoin mainnet. The JSON response includes the
+authenticated DNS resolution and a `handoff_uri` with the exact amount. This
+mode requires strict DNSSEC, rejects records containing other payment
+instructions, and exits with a nonzero status on failure. DNSSEC authenticates
+the published instructions. The receiving wallet or payment application can
+open the handoff URI for user confirmation.
+
 ## BIP-321 payload handling
 
 A resolved record is parsed as BIP-321 payment instructions. Supported:

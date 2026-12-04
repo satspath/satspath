@@ -3,6 +3,7 @@ pub mod ark_receive;
 pub mod ark_routes;
 pub mod bip353_preview;
 pub mod bolt12;
+pub mod direct_fees;
 pub mod fees;
 pub mod handoff;
 pub mod key_rotation;

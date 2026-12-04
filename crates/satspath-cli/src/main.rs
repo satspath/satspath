@@ -364,6 +364,16 @@ struct DnsResolveArgs {
     /// DEV ONLY: skip DNSSEC validation (never use on mainnet)
     #[arg(long)]
     allow_insecure_dns_for_dev: bool,
+    /// Prepare a direct on-chain handoff for this exact number of sats.
+    #[arg(
+        long,
+        requires = "network",
+        conflicts_with = "allow_insecure_dns_for_dev"
+    )]
+    onchain_amount_sats: Option<u64>,
+    /// Bitcoin network for the on-chain handoff, e.g. bitcoin, testnet, signet or regtest.
+    #[arg(long, requires = "onchain_amount_sats")]
+    network: Option<bitcoin::Network>,
 }
 
 #[derive(Subcommand)]
@@ -616,8 +626,13 @@ async fn main() -> Result<()> {
         },
         Command::Dns { command } => match command {
             DnsCommand::Resolve(args) => {
-                commands::cmd_dns_resolve(&args.name, args.json, args.allow_insecure_dns_for_dev)
-                    .await?
+                commands::cmd_dns_resolve(
+                    &args.name,
+                    args.json,
+                    args.allow_insecure_dns_for_dev,
+                    args.onchain_amount_sats.zip(args.network),
+                )
+                .await?
             }
             DnsCommand::ArkHandoff {
                 name,

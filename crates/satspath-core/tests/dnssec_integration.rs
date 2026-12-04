@@ -1073,6 +1073,9 @@ async fn test_in_process_hickory_dnssec_valid_bogus_and_unsigned() {
     .expect("valid signed domain in fixture must resolve in Strict mode");
     assert!(res.dnssec_validated);
     assert_eq!(res.bitcoin_uri, uri);
+    let address = res.onchain_address(1, bitcoin::Network::Bitcoin).unwrap();
+    assert_eq!(format!("bitcoin:{address}"), uri);
+    assert!(res.onchain_address(1, bitcoin::Network::Signet).is_err());
 
     // 2. Bogus / tampered RRSIG domain fails closed
     let bogus_err = resolve_bip353_with(
