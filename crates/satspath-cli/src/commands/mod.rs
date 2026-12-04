@@ -23,7 +23,7 @@ pub use ark::{cmd_ark_receive, cmd_ark_send, cmd_ark_swap, ArkSwapSide};
 pub use check_handoff::cmd_check_handoff;
 pub use claim::cmd_claim;
 pub use demo::cmd_demo;
-pub use dns::cmd_dns_resolve;
+pub use dns::{cmd_dns_resolve, cmd_dns_silent_handoff};
 pub use encode::{cmd_decode, cmd_encode};
 pub use init::cmd_init;
 pub use invite::cmd_invite;

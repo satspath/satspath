@@ -186,7 +186,7 @@ A resolved record is parsed as BIP-321 payment instructions. Supported:
 - `amount` query parameter
 - `lightning` (BOLT11 invoice)
 - `lno` (BOLT12 offer)
-- `sp` (Silent Payment, **preview-only**)
+- `sp` (Silent Payment address, with a dedicated exact-amount handoff)
 - unknown non-`req-*` parameters are ignored safely
 - unknown `req-*` parameters make the URI **invalid**
 
@@ -252,6 +252,31 @@ HTTP profile fetches validate public payment metadata and reject private materia
 before it can be returned or persisted. Custom DNS server configurations reject
 private and reserved IP addresses; `HickoryDnssecTxtResolver::with_config` returns
 `Result`. Arbitrary DNS handles are available only in tests or with `test-utils`.
+
+## Prepare a Silent Payments-only handoff
+
+Publish a DNSSEC-signed TXT record containing `bitcoin:?sp=<address>` for the
+recipient. The payer requests the amount and network explicitly.
+
+```bash
+satspath dns silent-handoff ₿rodrigo@satspath.dev --amount-sats 21001 --network regtest
+```
+
+This direct DNS path validates the signed TXT record, the BIP-352 address and
+its network prefix. It checks any published amount, rejects an on-chain
+fallback or any second payment instruction, and emits
+`bitcoin:?sp=<address>&amount=0.00021001` for the wallet. Testnet and signet
+addresses share the `tsp` prefix. For regtest, the signed DNS fixture uses
+`sprt` and exercises the lookup and validation without a public alias:
+
+```bash
+cargo test -p satspath-core --test dnssec_integration silent_payment_only_handoff_from_signed_regtest_alias
+```
+
+A signed SatsPath profile can separately advertise a Silent Payment receive
+address. Its profile signature authenticates the published address, and the
+daemon's payable routes require independent method ownership. The wallet
+performs recipient scanning, transaction construction, signing and broadcast.
 
 ## Browser WASM
 

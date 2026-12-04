@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
-use crate::bip321::{parse_bip321, Bip321Instruction};
+use crate::bip321::{parse_bip321, Bip321Instruction, ParsedBip321Uri};
 use crate::errors::{Result, SatsPathError};
 use crate::validation::assert_no_private_material;
 
@@ -66,11 +66,7 @@ impl Bip353Resolution {
         amount_sats: u64,
         network: bitcoin::Network,
     ) -> Result<bitcoin::Address> {
-        if !self.dnssec_validated {
-            return Err(SatsPathError::Bip353Unauthenticated);
-        }
-        satspath_handoff::amount(amount_sats).map_err(SatsPathError::InvalidPaymentUri)?;
-        let parsed = parse_bip321(&self.bitcoin_uri)?;
+        let parsed = self.authenticated_uri_for_amount(amount_sats)?;
         let address = parsed
             .address
             .ok_or_else(|| SatsPathError::Bip353("record has no on-chain address".into()))?;
@@ -91,20 +87,63 @@ impl Bip353Resolution {
                 "record contains additional payment instructions".into(),
             ));
         }
-        if let Some(amount) = parsed.amount_btc {
+        address
+            .parse::<bitcoin::Address<_>>()
+            .map_err(|error| SatsPathError::InvalidPaymentUri(error.to_string()))?
+            .require_network(network)
+            .map_err(|error| SatsPathError::InvalidPaymentUri(error.to_string()))
+    }
+
+    /// Get the network-checked address of a DNSSEC-validated Silent Payments-only record.
+    pub fn silent_payment_address(
+        &self,
+        amount_sats: u64,
+        network: bitcoin::Network,
+    ) -> Result<String> {
+        let parsed = self.authenticated_uri_for_amount(amount_sats)?;
+        if parsed.sp_profile.is_some() || parsed.sp_profile_hash.is_some() {
+            return Err(SatsPathError::Bip353(
+                "Silent Payments handoffs require a direct DNS instruction".into(),
+            ));
+        }
+        let mut receiver = None;
+        for instruction in parsed.instructions {
+            match instruction {
+                Bip321Instruction::SilentPayment { address } => receiver = Some(address),
+                Bip321Instruction::Unknown {
+                    key,
+                    required: false,
+                    ..
+                } if matches!(key.as_str(), "label" | "message") => {}
+                _ => {
+                    return Err(SatsPathError::Bip353(
+                        "record contains additional payment instructions".into(),
+                    ));
+                }
+            }
+        }
+        let address = receiver
+            .ok_or_else(|| SatsPathError::Bip353("record has no Silent Payment address".into()))?;
+        satspath_handoff::silent(&address, network).map_err(SatsPathError::InvalidPaymentUri)?;
+        Ok(address)
+    }
+
+    fn authenticated_uri_for_amount(&self, amount_sats: u64) -> Result<ParsedBip321Uri> {
+        if !self.dnssec_validated {
+            return Err(SatsPathError::Bip353Unauthenticated);
+        }
+        satspath_handoff::amount(amount_sats).map_err(SatsPathError::InvalidPaymentUri)?;
+        let parsed = parse_bip321(&self.bitcoin_uri)?;
+        if let Some(amount) = &parsed.amount_btc {
             let published =
-                satspath_handoff::btc_amount(&amount).map_err(SatsPathError::InvalidPaymentUri)?;
+                satspath_handoff::btc_amount(amount).map_err(SatsPathError::InvalidPaymentUri)?;
             if published != amount_sats {
                 return Err(SatsPathError::Bip353(
                     "published amount does not match request".into(),
                 ));
             }
         }
-        address
-            .parse::<bitcoin::Address<_>>()
-            .map_err(|error| SatsPathError::InvalidPaymentUri(error.to_string()))?
-            .require_network(network)
-            .map_err(|error| SatsPathError::InvalidPaymentUri(error.to_string()))
+        Ok(parsed)
     }
 }
 

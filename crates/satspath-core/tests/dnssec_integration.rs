@@ -1049,6 +1049,57 @@ fn test_embedded_dnssec_zone_chain_valid_tampered_and_unsigned() {
     assert!(matches!(err_unsigned, SatsPathError::DnssecUnavailable));
 }
 
+#[tokio::test]
+async fn silent_payment_only_handoff_from_signed_regtest_alias() {
+    use bech32::ToBase32;
+
+    let scan_key = bitcoin::secp256k1::PublicKey::from_secret_key(
+        bitcoin::secp256k1::SECP256K1,
+        &bitcoin::secp256k1::SecretKey::from_slice(&[2; 32]).unwrap(),
+    );
+    let spend_key = bitcoin::secp256k1::PublicKey::from_secret_key(
+        bitcoin::secp256k1::SECP256K1,
+        &bitcoin::secp256k1::SecretKey::from_slice(&[3; 32]).unwrap(),
+    );
+    let keys = [scan_key.serialize(), spend_key.serialize()].concat();
+    let mut data = vec![bech32::u5::try_from_u8(0).unwrap()];
+    data.extend(keys.to_base32());
+    let address = bech32::encode("sprt", &data, bech32::Variant::Bech32m).unwrap();
+    let uri = format!("bitcoin:?sp={address}&amount=0.00021001");
+    const NOW: u32 = 1_700_000_000;
+    let fixture = SignedDnssecFixture::build_at(&uri, NOW);
+    let resolver = HickoryDnssecTxtResolver::with_dns_handle_and_clock(
+        InProcessAuthoritativeDnssecServer::from_fixture(&fixture),
+        fixture.trust_anchor.clone(),
+        || NOW,
+    );
+    let mut resolution = resolve_bip353_with(
+        &resolver,
+        "₿rodrigo@satspath.dev",
+        DnssecPolicy::Strict,
+        i64::from(NOW),
+    )
+    .await
+    .unwrap();
+    let regtest = bitcoin::Network::Regtest;
+    assert_eq!(
+        resolution.silent_payment_address(21_001, regtest).unwrap(),
+        address
+    );
+    assert!(resolution.silent_payment_address(21_000, regtest).is_err());
+    assert!(resolution
+        .silent_payment_address(21_001, bitcoin::Network::Bitcoin)
+        .is_err());
+    assert!(resolution.onchain_address(21_001, regtest).is_err());
+    resolution.bitcoin_uri = format!(
+        "bitcoin:bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq?sp={address}&amount=0.00021001"
+    );
+    assert!(resolution.silent_payment_address(21_001, regtest).is_err());
+    resolution.bitcoin_uri = uri;
+    resolution.dnssec_validated = false;
+    assert!(resolution.silent_payment_address(21_001, regtest).is_err());
+}
+
 /// Exercise Hickory validation against signed, bogus and unsigned fixture zones.
 #[tokio::test]
 async fn test_in_process_hickory_dnssec_valid_bogus_and_unsigned() {
