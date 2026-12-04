@@ -94,13 +94,13 @@ enum Command {
     /// Decode a SatsPath payment URI
     Decode { uri: String },
 
-    /// Independently check an on-chain quote against payer-supplied bounds. Never approves or pays.
+    /// Independently check an on-chain or BOLT11 quote against payer-supplied bounds.
     CheckHandoff {
         /// JSON QuoteResponse emitted by a daemon or CLI.
         quote_file: std::path::PathBuf,
         #[arg(long)]
         recipient: String,
-        /// Expected address obtained from independently verified resolution.
+        /// Expected on-chain address or compressed BOLT11 receiver public key from independently verified resolution.
         #[arg(long)]
         destination: String,
         #[arg(long)]
@@ -346,6 +346,15 @@ enum DnsCommand {
         /// Independently obtained compressed ASP operator key.
         #[arg(long)]
         asp_key: String,
+    },
+    /// Prepare an exact-amount handoff from a DNSSEC-verified Silent Payments-only name.
+    SilentHandoff {
+        /// The BIP-353 name to resolve.
+        name: String,
+        #[arg(long)]
+        amount_sats: u64,
+        #[arg(long)]
+        network: bitcoin::Network,
     },
     /// Check and parse DNSSEC records for a namespace
     Check {
@@ -643,6 +652,11 @@ async fn main() -> Result<()> {
             } => {
                 commands::cmd_dns_ark_handoff(&name, amount_sats, &network, &asp, &asp_key).await?
             }
+            DnsCommand::SilentHandoff {
+                name,
+                amount_sats,
+                network,
+            } => commands::cmd_dns_silent_handoff(&name, amount_sats, network).await?,
             DnsCommand::Check { domain } => {
                 println!("Validating DNSSEC delegation for domain: {}", domain);
                 println!("Feature coming soon!");

@@ -88,3 +88,20 @@ Set these environment variables before invoking the test.
 ```sh
 cargo test -p satspathd --test e2e_daemon_flow live_testnet_lightning_handoffs_through_daemon -- --ignored
 ```
+
+### Check the captured quote through the CLI
+
+Save the successful daemon `POST /v1/quote` JSON response to `quote.json`.
+Use the independently obtained receiver key and the same requested amount
+to check the invoice before handing it off.
+
+```sh
+satspath check-handoff quote.json \
+  --recipient "$SATSPATH_LIGHTNING_SMOKE_ALIAS" \
+  --destination "$SATSPATH_LIGHTNING_SMOKE_RECEIVER_KEY" \
+  --amount-sats "$SATSPATH_LIGHTNING_SMOKE_AMOUNT_SATS" --network testnet
+```
+
+This checks the quote's alias and verifies the invoice signature, receiver,
+amount, network and expiry. The daemon remains responsible for verifying the
+signed profile and fresh ownership proof before retrieval.
