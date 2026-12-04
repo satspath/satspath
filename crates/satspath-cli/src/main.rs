@@ -333,6 +333,20 @@ struct WalletRecoverArgs {
 enum DnsCommand {
     /// Resolve ₿user@domain (or user@domain) via DNSSEC-backed BIP-353.
     Resolve(DnsResolveArgs),
+    /// Prepare an Ark handoff from DNSSEC and a pinned test-network ASP.
+    ArkHandoff {
+        name: String,
+        #[arg(long)]
+        amount_sats: u64,
+        #[arg(long)]
+        network: String,
+        /// HTTPS origin of the independently configured ASP.
+        #[arg(long)]
+        asp: String,
+        /// Independently obtained compressed ASP operator key.
+        #[arg(long)]
+        asp_key: String,
+    },
     /// Check and parse DNSSEC records for a namespace
     Check {
         /// The domain (e.g., example.com) to check the _satspath record for.
@@ -604,6 +618,15 @@ async fn main() -> Result<()> {
             DnsCommand::Resolve(args) => {
                 commands::cmd_dns_resolve(&args.name, args.json, args.allow_insecure_dns_for_dev)
                     .await?
+            }
+            DnsCommand::ArkHandoff {
+                name,
+                amount_sats,
+                network,
+                asp,
+                asp_key,
+            } => {
+                commands::cmd_dns_ark_handoff(&name, amount_sats, &network, &asp, &asp_key).await?
             }
             DnsCommand::Check { domain } => {
                 println!("Validating DNSSEC delegation for domain: {}", domain);

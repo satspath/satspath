@@ -169,8 +169,25 @@ A resolved record is parsed as BIP-321 payment instructions. Supported:
 - `lightning` (BOLT11 invoice)
 - `lno` (BOLT12 offer)
 - `sp` (Silent Payment, **preview-only**)
+- `ark` (Ark address, with independent ASP verification for a handoff)
 - unknown non-`req-*` parameters are ignored safely
 - unknown `req-*` parameters make the URI **invalid**
+
+### Prepare a test-network Ark handoff
+
+Publish a DNSSEC-signed `bitcoin:?ark=<address>` instruction for the recipient.
+Obtain the HTTPS origin and compressed operator public key from the ASP
+independently of the DNS record.
+
+```bash
+satspath dns ark-handoff ₿alice@example.com --amount-sats 2500 --network signet \
+  --asp "$ARK_ASP_HTTPS_ORIGIN" --asp-key "$ARK_ASP_OPERATOR_PUBKEY"
+```
+
+The command verifies DNSSEC, the operator key in the address and the ASP's
+reported network and dust limit. A published amount must match the requested
+amount. The emitted BIP-321 URI carries the address and exact amount for a
+wallet to confirm. This command supports test-network handoffs.
 
 ### Optional SatsPath profile pointer extension
 

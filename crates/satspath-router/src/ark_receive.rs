@@ -82,6 +82,57 @@ pub fn validate_ark_asp(address: &str, info: &crate::ark::ArkAspInfo) -> Result<
     Ok(())
 }
 
+/// Prepare a direct Ark handoff from a fresh, authenticated BIP-353 resolution.
+/// The caller supplies an independent operator pin and the ASP state obtained
+/// from its configured discovery endpoint.
+pub fn ark_handoff_from_bip353(
+    resolution: &satspath_core::Bip353Resolution,
+    amount_sats: u64,
+    network: crate::ark::ArkNetwork,
+    pinned_operator: PublicKey,
+    info: &crate::ark::ArkAspInfo,
+) -> Result<String> {
+    use satspath_core::bip321::{parse_bip321, Bip321Instruction};
+
+    if !resolution.dnssec_validated {
+        bail!("Ark BIP-353 handoffs require validated DNSSEC");
+    }
+    satspath_core::validation::validate_amount_sats(amount_sats)?;
+    let parsed = parse_bip321(&resolution.bitcoin_uri)?;
+    let mut address = None;
+    for instruction in &parsed.instructions {
+        match instruction {
+            Bip321Instruction::ArkAddress { address: value } => address = Some(value),
+            Bip321Instruction::Unknown {
+                key,
+                required: false,
+                ..
+            } if matches!(key.as_str(), "label" | "message") => {}
+            _ => bail!("record contains additional payment instructions"),
+        }
+    }
+    let address = address.ok_or_else(|| anyhow::anyhow!("record has no Ark address"))?;
+    if let Some(amount) = parsed.amount_btc {
+        if satspath_handoff::btc_amount(&amount).map_err(anyhow::Error::msg)? != amount_sats {
+            bail!("published amount does not match request");
+        }
+    }
+    validate_ark_asp(address, info)?;
+    if info.pubkey.parse::<PublicKey>()? != pinned_operator {
+        bail!("discovered ASP does not match the configured operator key");
+    }
+    if crate::ark::ArkNetwork::from_asp_name(&info.network)? != network {
+        bail!("ASP network does not match the intended handoff network");
+    }
+    if amount_sats < info.dust_limit_sats {
+        bail!("Ark amount is below the ASP dust limit");
+    }
+    Ok(format!(
+        "bitcoin:?ark={address}&amount={}",
+        fmt_btc(amount_sats)
+    ))
+}
+
 /// Build an amount-bound wallet URI using validated ASP discovery state.
 /// Unlike an address's test-network prefix, the ASP state binds the exact chain.
 /// Callers obtain this state from `LiveArkAspClient::get_asp_info`; this helper
@@ -324,5 +375,48 @@ mod tests {
                 valid
             );
         }
+    }
+
+    #[test]
+    fn dnssec_ark_handoff_requires_exact_network_amount_and_independent_asp_pin() {
+        use crate::ark::{ArkAspInfo, ArkNetwork};
+        let ark_address = address("tark", 0, key(1), key(2));
+        let uri = format!("bitcoin:?ark={ark_address}&amount=0.00000500");
+        let resolution = satspath_core::Bip353Resolution {
+            name: satspath_core::bip353::parse_bip353_name("alice@example.com").unwrap(),
+            bitcoin_uri: uri.clone(),
+            dnssec_validated: true,
+            ttl_seconds: Some(300),
+            resolved_at: 1_700_000_000,
+            warnings: vec![],
+        };
+        let info = ArkAspInfo {
+            pubkey: key(1).to_string(),
+            network: "signet".into(),
+            round_interval_secs: None,
+            vtxo_tree_expiry: None,
+            unilateral_exit_delay: 144,
+            dust_limit_sats: 330,
+            boarding_descriptor_template: None,
+            fees: None,
+        };
+        let check = |res: &satspath_core::Bip353Resolution, amount, network, pin| {
+            ark_handoff_from_bip353(res, amount, network, pin, &info)
+        };
+        assert_eq!(
+            check(&resolution, 500, ArkNetwork::Signet, key(1)).unwrap(),
+            uri
+        );
+        assert!(check(&resolution, 501, ArkNetwork::Signet, key(1)).is_err());
+        assert!(check(&resolution, 500, ArkNetwork::Mutinynet, key(1)).is_err());
+        assert!(check(&resolution, 500, ArkNetwork::Signet, key(3)).is_err());
+        let mut changed = resolution;
+        changed.dnssec_validated = false;
+        assert!(check(&changed, 500, ArkNetwork::Signet, key(1)).is_err());
+        changed.dnssec_validated = true;
+        changed.bitcoin_uri = format!("bitcoin:?ark={ark_address}");
+        assert!(check(&changed, 329, ArkNetwork::Signet, key(1)).is_err());
+        changed.bitcoin_uri.push_str("&lno=lno1example");
+        assert!(check(&changed, 500, ArkNetwork::Signet, key(1)).is_err());
     }
 }

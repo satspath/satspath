@@ -103,6 +103,53 @@ pub async fn cmd_dns_resolve(name: &str, json: bool, allow_insecure: bool) -> Re
     Ok(())
 }
 
+pub async fn cmd_dns_ark_handoff(
+    name: &str,
+    amount_sats: u64,
+    network: &str,
+    asp: &str,
+    asp_key: &str,
+) -> Result<()> {
+    use satspath_router::ark::{ArkNetwork, LiveArkAspClient};
+
+    satspath_core::validation::validate_amount_sats(amount_sats)?;
+    satspath_core::validation::validate_compressed_pubkey(asp_key)?;
+    satspath_core::ark::validate_ark_server_url(asp)?;
+    let network = ArkNetwork::from_asp_name(network)?;
+    anyhow::ensure!(
+        network != ArkNetwork::Bitcoin,
+        "Ark DNS handoffs currently require a test network"
+    );
+    let pin = asp_key.parse::<secp256k1::PublicKey>()?;
+    let resolver = HickoryDnssecTxtResolver::new();
+    let resolution = resolve_bip353_with(
+        &resolver,
+        name,
+        DnssecPolicy::Strict,
+        chrono::Utc::now().timestamp(),
+    )
+    .await?;
+    let info = LiveArkAspClient::new(asp, network).get_asp_info().await?;
+    let handoff_uri = satspath_router::ark_receive::ark_handoff_from_bip353(
+        &resolution,
+        amount_sats,
+        network,
+        pin,
+        &info,
+    )?;
+    println!(
+        "{}",
+        serde_json::json!({
+            "status": "ark_handoff",
+            "resolution": resolution,
+            "amount_sats": amount_sats,
+            "network": info.network,
+            "handoff_uri": handoff_uri,
+        })
+    );
+    Ok(())
+}
+
 fn describe(instr: &Bip321Instruction) -> String {
     match instr {
         Bip321Instruction::Onchain {
@@ -115,6 +162,7 @@ fn describe(instr: &Bip321Instruction) -> String {
         Bip321Instruction::LightningBolt11 { .. } => "Lightning BOLT11 invoice".into(),
         Bip321Instruction::Bolt12Offer { .. } => "Lightning BOLT12 offer".into(),
         Bip321Instruction::SilentPayment { .. } => "Silent Payment address (preview)".into(),
+        Bip321Instruction::ArkAddress { .. } => "Ark address (requires ASP verification)".into(),
         Bip321Instruction::Unknown { key, required, .. } => {
             format!("unknown parameter '{key}' (required={required})")
         }

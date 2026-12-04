@@ -32,6 +32,9 @@ pub enum Bip321Instruction {
     SilentPayment {
         address: String,
     },
+    ArkAddress {
+        address: String,
+    },
     Unknown {
         key: String,
         value: String,
@@ -79,6 +82,11 @@ impl ParsedBip321Uri {
                     }
                     Bip321Instruction::SilentPayment { address } => {
                         check::silent(address, network)?
+                    }
+                    Bip321Instruction::ArkAddress { .. } => {
+                        return Err(
+                            "Ark handoffs require independently verified ASP parameters".into()
+                        );
                     }
                     Bip321Instruction::Unknown { key, required, .. } => {
                         if *required
@@ -157,6 +165,7 @@ pub fn parse_bip321(uri: &str) -> Result<ParsedBip321Uri> {
                 }
                 "lno" => instructions.push(Bip321Instruction::Bolt12Offer { offer: value }),
                 "sp" => instructions.push(Bip321Instruction::SilentPayment { address: value }),
+                "ark" => instructions.push(Bip321Instruction::ArkAddress { address: value }),
                 "sp-profile" => sp_profile = Some(value),
                 "sp-profile-hash" => sp_profile_hash = Some(value),
                 other => {

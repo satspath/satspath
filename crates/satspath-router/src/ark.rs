@@ -641,7 +641,8 @@ pub enum ArkNetwork {
 }
 
 impl ArkNetwork {
-    fn from_asp_name(name: &str) -> Result<Self> {
+    /// Parse a supported chain name from ASP discovery or caller configuration.
+    pub fn from_asp_name(name: &str) -> Result<Self> {
         match name.trim().to_ascii_lowercase().as_str() {
             "bitcoin" | "mainnet" => Ok(Self::Bitcoin),
             "testnet" => Ok(Self::Testnet),
@@ -860,10 +861,17 @@ impl LiveArkAspClient {
         let url = format!("{}/v1/info", self.server_url);
         self.validate_endpoint(&url)?;
 
-        let client = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(10))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()?;
+        #[cfg(test)]
+        let client = if self.allow_http_for_test {
+            reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(10))
+                .redirect(reqwest::redirect::Policy::none())
+                .build()?
+        } else {
+            satspath_core::ssrf::pinned_http_client(&url, false).await?
+        };
+        #[cfg(not(test))]
+        let client = satspath_core::ssrf::pinned_http_client(&url, false).await?;
         let resp = client
             .get(&url)
             .send()
