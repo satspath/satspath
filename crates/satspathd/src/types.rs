@@ -223,6 +223,7 @@ pub(crate) struct ProfileUpdateRequest {
     #[serde(default)]
     pub(crate) remove_methods: Vec<String>,
     pub(crate) recovery_policy: Option<satspath_core::recovery::RecoveryPolicy>,
+    pub(crate) bolt12_offer: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -363,6 +364,15 @@ pub(crate) fn build_methods(wallet: &WalletState, network: &str) -> Vec<PaymentM
             receiver_pubkey: wallet.lightning_receiver_pubkey.clone(),
         });
     }
+    if let Some(offer) = &wallet.bolt12_offer {
+        methods.push(PaymentMethod::Lightning {
+            label: "BOLT12 Offer".into(),
+            lightning_address: None,
+            lnurl: None,
+            bolt12: Some(offer.clone()),
+            receiver_pubkey: None,
+        });
+    }
     if wallet.onchain_address.is_some() || wallet.silent_payment_address.is_some() {
         methods.push(PaymentMethod::Onchain {
             label: format!("Bitcoin ({})", network),
@@ -386,6 +396,18 @@ pub(crate) fn build_methods(wallet: &WalletState, network: &str) -> Vec<PaymentM
         });
     }
     methods
+}
+
+pub(crate) fn receive_rail_name(method: &PaymentMethod) -> &'static str {
+    match method {
+        PaymentMethod::Lightning {
+            lightning_address: None,
+            lnurl: None,
+            bolt12: Some(_),
+            ..
+        } => "Bolt12",
+        _ => method.method_name(),
+    }
 }
 
 pub(crate) fn bitcoin_network(network: &str) -> satspath_core::BitcoinNetwork {

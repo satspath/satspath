@@ -11,13 +11,12 @@ const chromium = process.env.CHROMIUM ?? "google-chrome";
 const browserHome = await mkdtemp(join(tmpdir(), "satspath-browser-"));
 
 const html = `<!doctype html><meta charset="utf-8"><script type="module">
-  import init, {
-    ChainResolver, derive_identity_keypair_from_seed, quote, sign_profile_json,
-  } from "/satspath_wasm.js";
-
   const fetchLocal = window.fetch.bind(window);
   const check = (condition, description) => { if (!condition) throw new Error(description); };
   try {
+    const {
+      default: init, ChainResolver, derive_identity_keypair_from_seed, quote, sign_profile_json,
+    } = await import("/satspath_wasm.js");
     await init();
     const alias = "alice@example.com";
     const keys = derive_identity_keypair_from_seed(new Uint8Array(32).fill(42), 7);
@@ -115,15 +114,19 @@ try {
   const browser = spawn(chromium, [
     "--headless", "--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu",
     `--user-data-dir=${browserHome}`, `http://127.0.0.1:${server.address().port}/`,
-  ], { stdio: "ignore" });
+  ], { stdio: ["ignore", "ignore", "pipe"] });
+  let browserErrors = "";
+  browser.stderr.setEncoding("utf8").on("data", (chunk) => {
+    browserErrors = (browserErrors + chunk).slice(-4000);
+  });
   const closed = once(browser, "exit");
   let timeout;
   try {
     const browserReport = await Promise.race([
       result,
-      closed.then(([code]) => { throw new Error(`Chromium exited before reporting (${code})`); }),
+      closed.then(([code]) => { throw new Error(`Chromium exited before reporting (${code})\n${browserErrors}`); }),
       new Promise((_, reject) => {
-        timeout = setTimeout(() => reject(new Error("browser SDK smoke test timed out")), 30_000);
+        timeout = setTimeout(() => reject(new Error(`browser SDK smoke test timed out\n${browserErrors}`)), 30_000);
       }),
     ]);
     assert.equal(browserReport, "ok");

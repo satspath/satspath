@@ -549,6 +549,10 @@ validated against the daemon network); remove it independently with
 when an amount is requested. Without a rail, receive
 prefers on-chain when `amount_sats` is set and Lightning otherwise.
 
+For a BOLT12 receive offer, configure `bolt12_offer` and send `rail: "bolt12"`
+to `/v1/receive` without `amount_sats`. The daemon checks the network and expiry
+before returning `bitcoin:?lno=<offer>`. See [BOLT12 receive](bolt12_handling.md#daemon-receive-offers).
+
 **Silent Payments compatibility note:** receive, quote, pay, and send responses
 can now contain `sp` URIs, including SP-only methods without a static address.
 This adds response variants; address-only BIP-21 payloads remain unchanged.
