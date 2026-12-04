@@ -25,6 +25,16 @@ on:
         description: Independently known Mutinynet ASP public key
         type: string
   workflow_call:
+    inputs:
+      ephemeral_lightning_only:
+        type: boolean
+        default: false
+      onchain_alias:
+        type: string
+      ark_alias:
+        type: string
+      ark_operator_key:
+        type: string
   schedule:
     - cron: '20 4 * * *'
 
@@ -33,9 +43,11 @@ permissions:
 
 jobs:
   public-rails:
-    if: ${{ github.event_name != 'schedule' || vars.SATSPATH_PUBLIC_SMOKE_ENABLED == 'true' }}
+    if: ${{ !inputs.ephemeral_lightning_only && (github.event_name != 'schedule' || vars.SATSPATH_PUBLIC_SMOKE_ENABLED == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
+    outputs:
+      lightning_configured: ${{ steps.fixtures.outputs.lightning_configured }}
     env:
       SATSPATH_LIVE_ONCHAIN_ALIAS: ${{ inputs.onchain_alias || vars.SATSPATH_LIVE_ONCHAIN_ALIAS }}
       SATSPATH_LIVE_LIGHTNING_ALIAS: ${{ inputs.lightning_alias || vars.SATSPATH_LIVE_LIGHTNING_ALIAS }}
@@ -49,24 +61,35 @@ jobs:
         with:
           persist-credentials: false
       - name: Check public test fixture configuration
+        id: fixtures
         run: |
           set -euo pipefail
           missing=0
-          for name in SATSPATH_LIVE_ONCHAIN_ALIAS SATSPATH_LIVE_LIGHTNING_ALIAS \
-            SATSPATH_LIVE_LIGHTNING_ADDRESS SATSPATH_LIVE_LIGHTNING_RECEIVER_KEY \
-            SATSPATH_LIVE_ARK_ALIAS SATSPATH_LIVE_ARK_OPERATOR_KEY; do
+          for name in SATSPATH_LIVE_ONCHAIN_ALIAS SATSPATH_LIVE_ARK_ALIAS SATSPATH_LIVE_ARK_OPERATOR_KEY; do
             if [[ -z "${!name:-}" ]]; then
               printf '::error::Missing fixture %s. Set the repository variable or supply the manual workflow input.\n' "$name"
               missing=1
             fi
           done
-          case "${SATSPATH_LIVE_LIGHTNING_NETWORK:-signet}" in
-            signet|testnet) ;;
-            *)
-              printf '::error::SATSPATH_LIVE_LIGHTNING_NETWORK must be signet or testnet\n'
-              missing=1
-              ;;
-          esac
+
+          lightning_configured=false
+          if [[ -n "$SATSPATH_LIVE_LIGHTNING_ALIAS$SATSPATH_LIVE_LIGHTNING_ADDRESS$SATSPATH_LIVE_LIGHTNING_RECEIVER_KEY" ]]; then
+            lightning_configured=true
+            for name in SATSPATH_LIVE_LIGHTNING_ALIAS SATSPATH_LIVE_LIGHTNING_ADDRESS SATSPATH_LIVE_LIGHTNING_RECEIVER_KEY; do
+              if [[ -z "${!name:-}" ]]; then
+                printf '::error::Incomplete persistent Lightning fixture. Missing %s.\n' "$name"
+                missing=1
+              fi
+            done
+            case "$SATSPATH_LIVE_LIGHTNING_NETWORK" in
+              signet|testnet) ;;
+              *)
+                printf '::error::SATSPATH_LIVE_LIGHTNING_NETWORK must be signet or testnet\n'
+                missing=1
+                ;;
+            esac
+          fi
+          printf 'lightning_configured=%s\n' "$lightning_configured" >>"$GITHUB_OUTPUT"
           exit "$missing"
       - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # stable
         with:
@@ -75,7 +98,9 @@ jobs:
         id: build
         run: |
           cargo build -p satspath-cli
-          cargo test -p satspath-router --test public_lightning_handoff --no-run
+          if [[ "${{ steps.fixtures.outputs.lightning_configured }}" == true ]]; then
+            cargo test -p satspath-router --test public_lightning_handoff --no-run
+          fi
       - name: Authenticate the BIP-353 name and validate a signet on-chain handoff
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
@@ -84,7 +109,7 @@ jobs:
             --onchain-amount-sats 21000 --network signet --json |
             jq -e '.status == "onchain_handoff" and .resolution.dnssec_validated and .amount_sats == 21000'
       - name: Validate the public Lightning profile, ownership, and testnet BOLT11 invoice
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.fixtures.outputs.lightning_configured == 'true' }}
         run: cargo test -p satspath-router --test public_lightning_handoff -- --ignored --exact public_lightning_profile_and_invoice
       - name: Validate the DNSSEC Ark handoff and operator pin on Mutinynet
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -111,3 +136,29 @@ jobs:
             query "$domain" DS || true
             query "${alias%@*}.user._bitcoin-payment.$domain" TXT || true
           done
+
+  ephemeral-lightning:
+    name: Public HTTPS Lightning smoke on Signet
+    needs: public-rails
+    if: ${{ !cancelled() && (inputs.ephemeral_lightning_only || needs.public-rails.outputs.lightning_configured == 'false') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # stable
+        with:
+          toolchain: stable
+      - name: Build the public Lightning acceptance test
+        run: cargo test -p satspath-router --test public_lightning_handoff --no-run
+      - name: Download the pinned Cloudflare Quick Tunnel client
+        run: |
+          set -euo pipefail
+          tunnel="$RUNNER_TEMP/cloudflared"
+          upstream=https://github.com/cloudflare/cloudflared/releases/download/2026.12.0/cloudflared-linux-amd64
+          curl --fail --silent --show-error --location --max-time 90 "$upstream" -o "$tunnel"
+          printf '%s  %s\n' 55a73f40dfac9bee4a3bde83d8e8ff9364ba35816c4921adca949dc4fb9ba3ef "$tunnel" | sha256sum --check
+          chmod +x "$tunnel"
+      - name: Verify a freshly issued Signet invoice through public HTTPS
+        run: bash bin/test-public-signet-lightning "$RUNNER_TEMP/cloudflared"
