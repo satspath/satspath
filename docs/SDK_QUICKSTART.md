@@ -257,11 +257,10 @@ does not compile WASM or certify a TypeScript application against generated type
 
 ## 6. Typed handoffs from Rust and WASM
 
-The Rust API `satspath_core::sdk_handoff::resolve_bip353_handoff` and
+The Rust API `satspath_sdk::sdk_handoff::resolve_bip353_handoff` and
 the browser's `Bip353Resolver.prepare_handoff_async` share amount, network
 and freshness checks for records that advertise one payment rail. Both return
-the payment URI and the DNSSEC proof's
-expiry in Unix seconds. The browser verifies DNSSEC via its existing DoH
+the payment URI and the DNSSEC proof's expiry in Unix seconds. The browser verifies DNSSEC via its existing DoH
 resolver. Choose `onchain` or `silent_payment` for a direct DNS instruction.
 
 Run the [native Rust example](../crates/satspath-core/examples/dns_handoff.rs)

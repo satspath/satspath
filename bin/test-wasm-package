@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+archive=$(realpath "${1:?usage: bash bin/test-wasm-package PACKAGE_TGZ}")
+consumer=$(mktemp -d)
+trap 'rm -rf -- "$consumer"' EXIT
+cp examples/wasm-vite/{index.html,package.json,package-lock.json,src.jsx} "$consumer/"
+npm install --prefix "$consumer" --no-audit --no-fund --save-exact "$archive"
+npm run build --prefix "$consumer"

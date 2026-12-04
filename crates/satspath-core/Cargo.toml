@@ -2,6 +2,8 @@
 name = "satspath-core"
 version = "0.1.0"
 edition = "2021"
+license.workspace = true
+repository.workspace = true
 description = "Core types, cryptography, codec, and registry for SatsPath"
 
 [lib]
@@ -28,7 +30,7 @@ wasm = [
 ]
 
 [dependencies]
-satspath-handoff = { path = "../satspath-handoff" }
+satspath-handoff = { path = "../satspath-handoff", version = "=0.1.0" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -44,7 +46,7 @@ canonical_json = "0.5"
 bech32 = "0.9"
 hmac = "0.12"
 zeroize = { workspace = true }
-satspath-pqc = { path = "../satspath-pqc", optional = true }
+satspath-pqc = { path = "../satspath-pqc", version = "=0.1.0", optional = true }
 hickory-resolver = { workspace = true, optional = true }
 
 # Optional dependencies (enabled by default/std feature)
