@@ -349,6 +349,14 @@ struct WalletRecoverArgs {
 enum DnsCommand {
     /// Resolve ₿user@domain (or user@domain) via DNSSEC-backed BIP-353.
     Resolve(DnsResolveArgs),
+    /// Resolve a DNSSEC BOLT12 offer and request an exact test-network invoice.
+    Bolt12Handoff {
+        name: String,
+        #[arg(long)]
+        amount_sats: u64,
+        #[arg(long)]
+        network: bitcoin::Network,
+    },
     /// Prepare an exact-amount handoff from a DNSSEC-verified Silent Payments-only name.
     SilentHandoff {
         /// The BIP-353 name to resolve.
@@ -659,6 +667,19 @@ async fn main() -> Result<()> {
                     args.onchain_amount_sats.zip(args.network),
                 )
                 .await?
+            }
+            DnsCommand::Bolt12Handoff {
+                name,
+                amount_sats,
+                network,
+            } => {
+                let handoff = satspath_router::bolt12_dns_handoff::resolve_bolt12_dns_handoff(
+                    &name,
+                    amount_sats,
+                    network,
+                )
+                .await?;
+                println!("{}", serde_json::to_string(&handoff)?);
             }
             DnsCommand::SilentHandoff {
                 name,
