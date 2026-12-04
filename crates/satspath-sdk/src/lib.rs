@@ -8,3 +8,4 @@ pub use satspath_router::{
 };
 
 pub use satspath_core::bip353::resolve_bip353;
+pub use satspath_router::alias_handoffs;

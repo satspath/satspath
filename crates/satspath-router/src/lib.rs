@@ -1,3 +1,5 @@
+#[cfg(feature = "std")]
+pub mod alias_handoffs;
 pub mod ark;
 pub mod ark_receive;
 pub mod ark_routes;

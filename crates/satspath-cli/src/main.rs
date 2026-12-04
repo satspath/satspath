@@ -109,6 +109,28 @@ enum Command {
         network: String,
     },
 
+    /// Resolve an alias and prepare exact handoffs for payer-side fee estimates.
+    ResolveDirectHandoffs {
+        /// JSON file containing the payer's supported rails and optional ASP pin.
+        sender: std::path::PathBuf,
+        #[arg(long)]
+        recipient: String,
+        #[arg(long)]
+        amount_sats: u64,
+        #[arg(long)]
+        network: String,
+        /// Use strict BIP-353 DNSSEC discovery.
+        #[arg(
+            long,
+            conflicts_with = "identity_pin",
+            required_unless_present = "identity_pin"
+        )]
+        dns: bool,
+        /// Independently verified compressed identity key for a signed profile.
+        #[arg(long)]
+        identity_pin: Option<String>,
+    },
+
     /// Compare fees from the payer for already verified direct handoffs.
     CompareDirectFees {
         /// JSON handoff and fee estimates from the sender's trusted payment client.
@@ -123,6 +145,9 @@ enum Command {
         urgency: satspath_router::PaymentUrgency,
         #[arg(long)]
         max_fee_msats: u64,
+        /// Restrict estimates to exact handoffs from resolve-direct-handoffs.
+        #[arg(long)]
+        resolved_handoffs: Option<std::path::PathBuf>,
     },
 
     /// Show routing decision with live mempool fees + scannable QR
@@ -560,6 +585,23 @@ async fn main() -> Result<()> {
             amount_sats,
             &network,
         )?,
+        Command::ResolveDirectHandoffs {
+            sender,
+            recipient,
+            amount_sats,
+            network,
+            dns: _,
+            identity_pin,
+        } => {
+            commands::cmd_resolve_direct_handoffs(
+                &sender,
+                &recipient,
+                amount_sats,
+                &network,
+                identity_pin.as_deref(),
+            )
+            .await?
+        }
         Command::CompareDirectFees {
             input,
             recipient,
@@ -567,6 +609,7 @@ async fn main() -> Result<()> {
             network,
             urgency,
             max_fee_msats,
+            resolved_handoffs,
         } => commands::cmd_compare_direct_fees(
             &input,
             &recipient,
@@ -574,6 +617,7 @@ async fn main() -> Result<()> {
             &network,
             urgency,
             max_fee_msats,
+            resolved_handoffs.as_deref(),
         )?,
         Command::Quote {
             alias,
