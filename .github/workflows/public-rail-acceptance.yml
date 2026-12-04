@@ -1,0 +1,83 @@
+name: Public Rail Acceptance
+
+on:
+  workflow_dispatch:
+  workflow_call:
+  schedule:
+    - cron: '20 4 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  public-rails:
+    if: ${{ github.event_name != 'schedule' || vars.SATSPATH_PUBLIC_SMOKE_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      SATSPATH_LIVE_ONCHAIN_ALIAS: ${{ vars.SATSPATH_LIVE_ONCHAIN_ALIAS }}
+      SATSPATH_LIVE_LIGHTNING_ALIAS: ${{ vars.SATSPATH_LIVE_LIGHTNING_ALIAS }}
+      SATSPATH_LIVE_LIGHTNING_ADDRESS: ${{ vars.SATSPATH_LIVE_LIGHTNING_ADDRESS }}
+      SATSPATH_LIVE_LIGHTNING_RECEIVER_KEY: ${{ vars.SATSPATH_LIVE_LIGHTNING_RECEIVER_KEY }}
+      SATSPATH_LIVE_ARK_ALIAS: ${{ vars.SATSPATH_LIVE_ARK_ALIAS }}
+      SATSPATH_LIVE_ARK_OPERATOR_KEY: ${{ vars.SATSPATH_LIVE_ARK_OPERATOR_KEY }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Check public test fixture configuration
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in SATSPATH_LIVE_ONCHAIN_ALIAS SATSPATH_LIVE_LIGHTNING_ALIAS \
+            SATSPATH_LIVE_LIGHTNING_ADDRESS SATSPATH_LIVE_LIGHTNING_RECEIVER_KEY \
+            SATSPATH_LIVE_ARK_ALIAS SATSPATH_LIVE_ARK_OPERATOR_KEY; do
+            if [[ -z "${!name}" ]]; then
+              printf '::error::Missing repository variable %s\n' "$name"
+              missing=1
+            fi
+          done
+          exit "$missing"
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # stable
+        with:
+          toolchain: stable
+      - name: Build public acceptance clients
+        id: build
+        run: |
+          cargo build -p satspath-cli
+          cargo test -p satspath-router --test public_lightning_handoff --no-run
+      - name: Authenticate the BIP-353 name and validate a signet on-chain handoff
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          target/debug/satspath dns resolve "$SATSPATH_LIVE_ONCHAIN_ALIAS" \
+            --onchain-amount-sats 21000 --network signet --json |
+            jq -e '.status == "onchain_handoff" and .resolution.dnssec_validated and .amount_sats == 21000'
+      - name: Validate the public Lightning profile, ownership, and testnet BOLT11 invoice
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo test -p satspath-router --test public_lightning_handoff -- --ignored
+      - name: Validate the DNSSEC Ark handoff and operator pin on Mutinynet
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          target/debug/satspath dns ark-handoff "$SATSPATH_LIVE_ARK_ALIAS" \
+            --amount-sats 21000 --network mutinynet --asp https://mutinynet.arkade.sh \
+            --asp-key "$SATSPATH_LIVE_ARK_OPERATOR_KEY" |
+            jq -e '.status == "ark_handoff" and .resolution.dnssec_validated and .amount_sats == 21000'
+      - name: Report public DS and TXT responses after a failure
+        if: ${{ failure() && steps.build.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          query() {
+            curl --fail --silent --show-error --max-time 10 --get https://dns.google/resolve \
+              --data-urlencode "name=$1" --data-urlencode "type=$2" --data-urlencode "do=1" |
+              jq --arg name "$1" --arg type "$2" '{name: $name, type: $type, status: .Status,
+                authenticated: .AD, records: ([.Answer[]? | select(.type == (if $type == "DS" then 43 else 16 end))] | length)}'
+          }
+          for fixture in "$SATSPATH_LIVE_ONCHAIN_ALIAS" "$SATSPATH_LIVE_ARK_ALIAS"; do
+            alias=${fixture#₿}
+            [[ "$alias" == ?*@?* ]] || continue
+            domain=${alias##*@}
+            query "$domain" DS || true
+            query "${alias%@*}.user._bitcoin-payment.$domain" TXT || true
+          done

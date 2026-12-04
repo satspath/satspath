@@ -8,7 +8,11 @@ permissions:
   contents: read
 
 jobs:
+  public-rail-acceptance:
+    uses: ./.github/workflows/public-rail-acceptance.yml
+
   publish-crates:
+    needs: public-rail-acceptance
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -34,6 +38,7 @@ jobs:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
   publish-wasm:
+    needs: public-rail-acceptance
     runs-on: ubuntu-latest
     permissions:
       contents: read
