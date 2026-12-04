@@ -7,12 +7,51 @@ on:
     branches: [main, develop]
   workflow_dispatch:
     inputs:
+      probe_dnssec_domains:
+        description: "Optional space-separated authoritative zone names to check for public DNSSEC"
+        type: string
+        default: ""
       run_live_dnssec:
         description: "Run live internet DNSSEC test"
         type: boolean
         default: false
 
 jobs:
+  public-dnssec-delegation:
+    name: Check public DNSSEC delegation
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.probe_dnssec_domains != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: read
+    env:
+      DNSSEC_PROBE_DOMAINS: ${{ inputs.probe_dnssec_domains }}
+    steps:
+      - run: |
+          set -euo pipefail
+          result=0
+          read -r -a domains <<< "$DNSSEC_PROBE_DOMAINS"
+          for domain in "${domains[@]}"; do
+            if [[ ! "$domain" =~ ^[[:alnum:]][[:alnum:].-]*\.[[:alpha:]]{2,}$ ]]; then
+              printf '::error::Invalid DNS zone name\n'
+              result=1
+              continue
+            fi
+            if ! answer=$(curl --fail --silent --show-error --max-time 15 --get +              https://dns.google/resolve --data-urlencode "name=$domain" +              --data-urlencode type=DS --data-urlencode do=1 |
+              jq --arg domain "$domain" '{domain: $domain, status: .Status, authenticated: .AD,
+                ds_records: ([.Answer[]? | select(.type == 43)] | length)}'); then
+              printf '::error::Public DNSSEC lookup failed for %s\n' "$domain"
+              result=1
+              continue
+            fi
+            printf '%s\n' "$answer"
+            jq -e '.status == 0 and .authenticated and .ds_records > 0' <<< "$answer" >/dev/null || {
+              printf '::error::No authenticated public DS for %s\n' "$domain"
+              result=1
+            }
+          done
+          exit "$result"
+
   daemon-flow:
     name: Daemon black-box flow
     runs-on: ubuntu-latest

@@ -22,3 +22,8 @@ for the configured DNS names. The native DNSSEC validation determines whether
 the handoff can proceed.
 The tests prepare handoffs and request a testnet invoice. They require no funds
 or private keys.
+
+When choosing a new DNS provider, use the manual Daemon End-to-End Suite input
+`probe_dnssec_domains` to check that each authoritative zone has a public,
+authenticated DS record. The strict rail checks also validate the complete
+chain and the BIP-353 TXT record for each configured alias.
