@@ -19,6 +19,7 @@ jobs:
       SATSPATH_LIVE_LIGHTNING_ALIAS: ${{ vars.SATSPATH_LIVE_LIGHTNING_ALIAS }}
       SATSPATH_LIVE_LIGHTNING_ADDRESS: ${{ vars.SATSPATH_LIVE_LIGHTNING_ADDRESS }}
       SATSPATH_LIVE_LIGHTNING_RECEIVER_KEY: ${{ vars.SATSPATH_LIVE_LIGHTNING_RECEIVER_KEY }}
+      SATSPATH_LIVE_LIGHTNING_NETWORK: ${{ vars.SATSPATH_LIVE_LIGHTNING_NETWORK || 'signet' }}
       SATSPATH_LIVE_ARK_ALIAS: ${{ vars.SATSPATH_LIVE_ARK_ALIAS }}
       SATSPATH_LIVE_ARK_OPERATOR_KEY: ${{ vars.SATSPATH_LIVE_ARK_OPERATOR_KEY }}
     steps:
@@ -37,6 +38,13 @@ jobs:
               missing=1
             fi
           done
+          case "${SATSPATH_LIVE_LIGHTNING_NETWORK:-signet}" in
+            signet|testnet) ;;
+            *)
+              printf '::error::SATSPATH_LIVE_LIGHTNING_NETWORK must be signet or testnet\n'
+              missing=1
+              ;;
+          esac
           exit "$missing"
       - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # stable
         with:

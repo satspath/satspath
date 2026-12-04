@@ -10,6 +10,12 @@ async fn public_lightning_profile_and_invoice() -> Result<()> {
     let alias = std::env::var("SATSPATH_LIVE_LIGHTNING_ALIAS")?;
     let address = std::env::var("SATSPATH_LIVE_LIGHTNING_ADDRESS")?;
     let expected_key = std::env::var("SATSPATH_LIVE_LIGHTNING_RECEIVER_KEY")?;
+    let network =
+        std::env::var("SATSPATH_LIVE_LIGHTNING_NETWORK").unwrap_or_else(|_| "signet".into());
+    ensure!(
+        matches!(network.as_str(), "signet" | "testnet"),
+        "public Lightning acceptance requires Signet or Testnet"
+    );
     let name = satspath_core::bip353::parse_bip353_name(&alias)?;
     let canonical = format!("{}@{}", name.user, name.domain);
     let expected_key = expected_key.parse::<secp256k1::PublicKey>()?;
@@ -37,8 +43,8 @@ async fn public_lightning_profile_and_invoice() -> Result<()> {
             .contains(&method.ownership_descriptor()),
         "public Lightning method ownership is absent, expired, or invalid"
     );
-    fetch_verified_method_invoice(method, 2_500, "testnet")
+    fetch_verified_method_invoice(method, 2_500, &network)
         .await
-        .context("testnet LNURL invoice retrieval or validation failed")?;
+        .with_context(|| format!("{network} LNURL invoice retrieval or validation failed"))?;
     Ok(())
 }
