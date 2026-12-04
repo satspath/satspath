@@ -285,3 +285,11 @@ and an independently verified profile identity public key. It checks the profile
 signature and the selected on-chain method's ownership proof. The result
 includes the key and earliest known expiry. The typed browser API supports
 DNSSEC handoffs.
+
+For a Lightning Address in native Rust, set `HandoffRail::Lightning` and call
+`satspath_sdk::sdk_handoff::resolve_lightning_handoff` with a profile resolver,
+the request, the independently known profile identity key and the receiver
+node key. The SDK refreshes the receiver-bound well-known proof, requests an
+invoice, and checks its payee, network, amount and expiry. The result contains a
+BOLT11 invoice in `payment_uri` and the earliest expiry of the invoice, proof
+and profile.

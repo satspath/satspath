@@ -17,6 +17,7 @@ use crate::{
 pub enum HandoffRail {
     Onchain,
     SilentPayment,
+    Lightning,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -58,15 +59,17 @@ pub enum HandoffError {
     Resolution(#[source] SatsPathError),
     #[error("handoff rejected: {0}")]
     Rejected(#[source] SatsPathError),
+    #[error("handoff rail is unsupported for this resolution: {0:?}")]
+    UnsupportedRail(HandoffRail),
 }
 
-/// Prepare the same typed output from a pinned profile and verified method.
-pub fn prepare_signed_profile_handoff_at(
+/// Check the alias, identity pin, signature, and validity window shared by profile handoffs.
+pub fn validate_pinned_profile_at(
     request: &HandoffRequest,
     signed: &SignedPaymentProfile,
     expected_identity_pubkey: &str,
     now: i64,
-) -> Result<PreparedHandoff, HandoffError> {
+) -> Result<String, HandoffError> {
     let rejected =
         |reason: &str| HandoffError::Rejected(SatsPathError::InvalidPaymentPointer(reason.into()));
     crate::validation::validate_amount_sats(request.amount_sats)
@@ -75,11 +78,6 @@ pub fn prepare_signed_profile_handoff_at(
         .map_err(HandoffError::InvalidRequest)?;
     crate::validation::validate_compressed_pubkey(expected_identity_pubkey)
         .map_err(HandoffError::InvalidRequest)?;
-    if request.rail != HandoffRail::Onchain {
-        return Err(rejected(
-            "signed profiles currently prepare standard on-chain handoffs",
-        ));
-    }
     let profile = &signed.profile;
     let alias = canonical_identifier(&request.alias);
     if alias.is_empty()
@@ -100,7 +98,23 @@ pub fn prepare_signed_profile_handoff_at(
             "profile signature failed or profile is expired or revoked",
         ));
     }
+    Ok(alias)
+}
 
+/// Prepare a standard on-chain handoff from a pinned profile and address signature.
+pub fn prepare_signed_profile_handoff_at(
+    request: &HandoffRequest,
+    signed: &SignedPaymentProfile,
+    expected_identity_pubkey: &str,
+    now: i64,
+) -> Result<PreparedHandoff, HandoffError> {
+    if request.rail != HandoffRail::Onchain {
+        return Err(HandoffError::UnsupportedRail(request.rail));
+    }
+    let alias = validate_pinned_profile_at(request, signed, expected_identity_pubkey, now)?;
+    let profile = &signed.profile;
+    let rejected =
+        |reason: &str| HandoffError::Rejected(SatsPathError::InvalidPaymentPointer(reason.into()));
     let network = match request.network {
         Network::Bitcoin => BitcoinNetwork::Mainnet,
         Network::Testnet => BitcoinNetwork::Testnet,
@@ -220,6 +234,7 @@ pub fn prepare_bip353_handoff_at(
                 .map_err(HandoffError::Rejected)?;
             format!("bitcoin:?sp={address}&amount={amount}")
         }
+        HandoffRail::Lightning => return Err(HandoffError::UnsupportedRail(request.rail)),
     };
     let expires_at = resolution.expires_at().ok_or_else(|| {
         HandoffError::Rejected(SatsPathError::Bip353("DNS expiry unavailable".into()))
@@ -242,6 +257,9 @@ pub fn prepare_bip353_handoff_at(
 pub async fn resolve_bip353_handoff(
     request: &HandoffRequest,
 ) -> Result<PreparedHandoff, HandoffError> {
+    if request.rail == HandoffRail::Lightning {
+        return Err(HandoffError::UnsupportedRail(request.rail));
+    }
     crate::validation::validate_amount_sats(request.amount_sats)
         .map_err(HandoffError::InvalidRequest)?;
     let resolution = crate::bip353::resolve_bip353(&request.alias)

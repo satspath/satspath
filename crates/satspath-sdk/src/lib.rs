@@ -7,4 +7,11 @@ pub use satspath_router::{
     PaymentRail, PaymentUrgency, QuoteRecipient, QuoteResponse, SenderCapabilities,
 };
 
-pub use satspath_core::{bip353::resolve_bip353, sdk_handoff};
+pub use satspath_core::bip353::resolve_bip353;
+
+pub mod sdk_handoff {
+    pub use satspath_core::sdk_handoff::*;
+    pub use satspath_router::sdk_lightning::{
+        prepare_lightning_handoff, resolve_lightning_handoff,
+    };
+}

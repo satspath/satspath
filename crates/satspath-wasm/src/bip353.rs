@@ -10,7 +10,7 @@ use js_sys::{Reflect, Uint8Array};
 use satspath_core::{
     bip353::validated_bitcoin_record,
     parse_bip353_name,
-    sdk_handoff::{prepare_bip353_handoff_at, HandoffRequest},
+    sdk_handoff::{prepare_bip353_handoff_at, HandoffRail, HandoffRequest},
     Bip353Resolution, DnsTxtRecord,
 };
 use serde::Serialize;
@@ -108,6 +108,9 @@ impl Bip353Resolver {
                 .ok_or_else(|| bip353_error("InvalidRequest", None))?,
         )
         .map_err(|error| bip353_error("InvalidRequest", Some(&error.to_string())))?;
+        if request.rail == HandoffRail::Lightning {
+            return Err(bip353_error("UnsupportedRail", None));
+        }
         satspath_core::validation::validate_amount_sats(request.amount_sats)
             .map_err(|error| bip353_error("InvalidRequest", Some(&error.to_string())))?;
         let resolution = resolve(&request.alias)

@@ -13,6 +13,7 @@ pub mod priority;
 pub mod quote_response;
 pub mod router;
 pub mod scoring;
+pub mod sdk_lightning;
 pub mod silent_payments;
 pub mod split_payments;
 pub mod urgency;

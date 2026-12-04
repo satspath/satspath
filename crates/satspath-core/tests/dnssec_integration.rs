@@ -1050,6 +1050,46 @@ fn test_embedded_dnssec_zone_chain_valid_tampered_and_unsigned() {
 }
 
 #[tokio::test]
+async fn typed_onchain_handoff_from_signed_signet_alias() {
+    use bitcoin::{Address, CompressedPublicKey, Network};
+    use satspath_core::sdk_handoff::{prepare_bip353_handoff_at, HandoffRail, HandoffRequest};
+
+    let address = std::env::var("SATSPATH_SDK_SIGNET_ONCHAIN_ADDRESS").unwrap_or_else(|_| {
+        let secp = bitcoin::secp256k1::SECP256K1;
+        let key = bitcoin::secp256k1::SecretKey::from_slice(&[9; 32]).unwrap();
+        let pubkey = bitcoin::secp256k1::PublicKey::from_secret_key(secp, &key);
+        Address::p2wpkh(&CompressedPublicKey(pubkey), Network::Signet).to_string()
+    });
+    let uri = format!("bitcoin:{address}?amount=0.00021000");
+    const NOW: u32 = 1_700_000_000;
+    let fixture = SignedDnssecFixture::build_at(&uri, NOW);
+    let resolver = HickoryDnssecTxtResolver::with_dns_handle_and_clock(
+        InProcessAuthoritativeDnssecServer::from_fixture(&fixture),
+        fixture.trust_anchor.clone(),
+        || NOW,
+    );
+    let mut request = HandoffRequest {
+        alias: "rodrigo@satspath.dev".into(),
+        amount_sats: 21_000,
+        network: Network::Signet,
+        rail: HandoffRail::Onchain,
+    };
+    let now = i64::from(NOW);
+    let resolution = resolve_bip353_with(&resolver, &request.alias, DnssecPolicy::Strict, now)
+        .await
+        .unwrap();
+    let handoff = prepare_bip353_handoff_at(&request, &resolution, now).unwrap();
+    assert_eq!(handoff.payment_uri, uri);
+    let expiry = resolution.expires_at().unwrap();
+    assert!(prepare_bip353_handoff_at(&request, &resolution, expiry).is_err());
+    request.amount_sats += 1;
+    assert!(prepare_bip353_handoff_at(&request, &resolution, now).is_err());
+    request.amount_sats = 21_000;
+    request.network = Network::Bitcoin;
+    assert!(prepare_bip353_handoff_at(&request, &resolution, now).is_err());
+}
+
+#[tokio::test]
 async fn silent_payment_only_handoff_from_signed_regtest_alias() {
     use bech32::ToBase32;
 
