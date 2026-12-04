@@ -7,6 +7,10 @@ on:
     branches: [main, develop]
   workflow_dispatch:
     inputs:
+      ephemeral_lightning:
+        description: Run only the HTTPS smoke test with a disposable Signet receiver
+        type: boolean
+        default: false
       probe_dnssec_domains:
         description: "Optional space-separated authoritative zone names to check for public DNSSEC"
         type: string
@@ -71,6 +75,7 @@ jobs:
 
   daemon-flow:
     name: Daemon black-box flow
+    if: ${{ !inputs.ephemeral_lightning }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -106,6 +111,7 @@ jobs:
 
   daemon-regtest-anchor:
     name: Daemon Catena anchor on Bitcoin Core regtest
+    if: ${{ !inputs.ephemeral_lightning }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -250,3 +256,28 @@ jobs:
             --amount-sats 21000 --network mutinynet \
             --asp https://mutinynet.arkade.sh --asp-key "$ARK_OPERATOR_KEY" |
             jq -e '.status == "ark_handoff" and .amount_sats == 21000 and .resolution.dnssec_validated == true'
+
+  ephemeral-lightning:
+    name: Public HTTPS Lightning smoke on Signet
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.ephemeral_lightning }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # stable
+        with:
+          toolchain: stable
+      - name: Build the public Lightning acceptance test
+        run: cargo test -p satspath-router --test public_lightning_handoff --no-run
+      - name: Download the pinned Cloudflare Quick Tunnel client
+        run: |
+          set -euo pipefail
+          tunnel="$RUNNER_TEMP/cloudflared"
+          upstream=https://github.com/cloudflare/cloudflared/releases/download/2026.12.0/cloudflared-linux-amd64
+          curl --fail --silent --show-error --location --max-time 90 "$upstream" -o "$tunnel"
+          printf '%s  %s\n' 55a73f40dfac9bee4a3bde83d8e8ff9364ba35816c4921adca949dc4fb9ba3ef "$tunnel" | sha256sum --check
+          chmod +x "$tunnel"
+      - name: Verify a freshly issued Signet invoice through public HTTPS
+        run: bash bin/test-public-signet-lightning "$RUNNER_TEMP/cloudflared"

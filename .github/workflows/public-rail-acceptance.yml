@@ -2,6 +2,28 @@ name: Public Rail Acceptance
 
 on:
   workflow_dispatch:
+    inputs:
+      onchain_alias:
+        description: Public DNSSEC Signet on-chain alias
+        type: string
+      lightning_alias:
+        description: Signed HTTPS Lightning profile alias
+        type: string
+      lightning_address:
+        description: Public Lightning Address in the signed profile
+        type: string
+      lightning_receiver_key:
+        description: Independently known test-network Lightning receiver public key
+        type: string
+      lightning_network:
+        description: Lightning invoice network (signet or testnet)
+        type: string
+      ark_alias:
+        description: Public DNSSEC Mutinynet Ark alias
+        type: string
+      ark_operator_key:
+        description: Independently known Mutinynet ASP public key
+        type: string
   workflow_call:
   schedule:
     - cron: '20 4 * * *'
@@ -15,13 +37,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:
-      SATSPATH_LIVE_ONCHAIN_ALIAS: ${{ vars.SATSPATH_LIVE_ONCHAIN_ALIAS }}
-      SATSPATH_LIVE_LIGHTNING_ALIAS: ${{ vars.SATSPATH_LIVE_LIGHTNING_ALIAS }}
-      SATSPATH_LIVE_LIGHTNING_ADDRESS: ${{ vars.SATSPATH_LIVE_LIGHTNING_ADDRESS }}
-      SATSPATH_LIVE_LIGHTNING_RECEIVER_KEY: ${{ vars.SATSPATH_LIVE_LIGHTNING_RECEIVER_KEY }}
-      SATSPATH_LIVE_LIGHTNING_NETWORK: ${{ vars.SATSPATH_LIVE_LIGHTNING_NETWORK || 'signet' }}
-      SATSPATH_LIVE_ARK_ALIAS: ${{ vars.SATSPATH_LIVE_ARK_ALIAS }}
-      SATSPATH_LIVE_ARK_OPERATOR_KEY: ${{ vars.SATSPATH_LIVE_ARK_OPERATOR_KEY }}
+      SATSPATH_LIVE_ONCHAIN_ALIAS: ${{ inputs.onchain_alias || vars.SATSPATH_LIVE_ONCHAIN_ALIAS }}
+      SATSPATH_LIVE_LIGHTNING_ALIAS: ${{ inputs.lightning_alias || vars.SATSPATH_LIVE_LIGHTNING_ALIAS }}
+      SATSPATH_LIVE_LIGHTNING_ADDRESS: ${{ inputs.lightning_address || vars.SATSPATH_LIVE_LIGHTNING_ADDRESS }}
+      SATSPATH_LIVE_LIGHTNING_RECEIVER_KEY: ${{ inputs.lightning_receiver_key || vars.SATSPATH_LIVE_LIGHTNING_RECEIVER_KEY }}
+      SATSPATH_LIVE_LIGHTNING_NETWORK: ${{ inputs.lightning_network || vars.SATSPATH_LIVE_LIGHTNING_NETWORK || 'signet' }}
+      SATSPATH_LIVE_ARK_ALIAS: ${{ inputs.ark_alias || vars.SATSPATH_LIVE_ARK_ALIAS }}
+      SATSPATH_LIVE_ARK_OPERATOR_KEY: ${{ inputs.ark_operator_key || vars.SATSPATH_LIVE_ARK_OPERATOR_KEY }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -34,7 +56,7 @@ jobs:
             SATSPATH_LIVE_LIGHTNING_ADDRESS SATSPATH_LIVE_LIGHTNING_RECEIVER_KEY \
             SATSPATH_LIVE_ARK_ALIAS SATSPATH_LIVE_ARK_OPERATOR_KEY; do
             if [[ -z "${!name:-}" ]]; then
-              printf '::error::Missing repository variable %s\n' "$name"
+              printf '::error::Missing fixture %s. Set the repository variable or supply the manual workflow input.\n' "$name"
               missing=1
             fi
           done
@@ -63,7 +85,7 @@ jobs:
             jq -e '.status == "onchain_handoff" and .resolution.dnssec_validated and .amount_sats == 21000'
       - name: Validate the public Lightning profile, ownership, and testnet BOLT11 invoice
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: cargo test -p satspath-router --test public_lightning_handoff -- --ignored
+        run: cargo test -p satspath-router --test public_lightning_handoff -- --ignored --exact public_lightning_profile_and_invoice
       - name: Validate the DNSSEC Ark handoff and operator pin on Mutinynet
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
