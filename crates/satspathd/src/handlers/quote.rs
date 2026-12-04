@@ -27,13 +27,8 @@ pub(crate) async fn quote_response(
             }
         }
     };
-    let allowed: Vec<String> = resolved
-        .verification
-        .payment_method_states
-        .iter()
-        .filter(|state| state.verified)
-        .map(|state| state.descriptor.clone())
-        .collect();
+    let allowed =
+        satspath_router::lightning::verified_method_descriptors(&resolved.signed_profile).await;
     let quote = satspath_router::quote_verified_profile_for_network(
         resolved.signed_profile,
         &body.recipient,
@@ -42,7 +37,16 @@ pub(crate) async fn quote_response(
         &state.network,
     )
     .await;
-    checked_quote(quote, &state.network, body.amount_sats)
+    let mut quote = checked_quote(quote, &state.network, body.amount_sats);
+    if let QuoteResponse::Ok { recipient, .. } = &mut quote {
+        recipient.identifier_verified = resolved.verification.identifier_verified;
+        recipient.identifier_verification = if recipient.identifier_verified {
+            "local transparency-bound identifier attestation verified".into()
+        } else {
+            "no trusted identifier attestation".into()
+        };
+    }
+    quote
 }
 
 fn checked_quote(quote: QuoteResponse, network: &str, amount_sats: u64) -> QuoteResponse {
