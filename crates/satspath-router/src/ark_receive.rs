@@ -90,13 +90,29 @@ pub fn ark_handoff_from_bip353(
     amount_sats: u64,
     network: crate::ark::ArkNetwork,
     pinned_operator: PublicKey,
-    info: &crate::ark::ArkAspInfo,
+    discovery: &crate::ark::ArkAspDiscovery,
+) -> Result<String> {
+    ark_handoff_from_bip353_at(
+        resolution,
+        amount_sats,
+        network,
+        pinned_operator,
+        discovery,
+        chrono::Utc::now().timestamp(),
+    )
+}
+
+fn ark_handoff_from_bip353_at(
+    resolution: &satspath_core::Bip353Resolution,
+    amount_sats: u64,
+    network: crate::ark::ArkNetwork,
+    pinned_operator: PublicKey,
+    discovery: &crate::ark::ArkAspDiscovery,
+    now: i64,
 ) -> Result<String> {
     use satspath_core::bip321::{parse_bip321, Bip321Instruction};
 
-    if !resolution.dnssec_validated {
-        bail!("Ark BIP-353 handoffs require validated DNSSEC");
-    }
+    resolution.require_fresh_dnssec_at(now)?;
     satspath_core::validation::validate_amount_sats(amount_sats)?;
     let parsed = parse_bip321(&resolution.bitcoin_uri)?;
     let mut address = None;
@@ -117,6 +133,7 @@ pub fn ark_handoff_from_bip353(
             bail!("published amount does not match request");
         }
     }
+    let info = discovery.info();
     validate_ark_asp(address, info)?;
     if info.pubkey.parse::<PublicKey>()? != pinned_operator {
         bail!("discovered ASP does not match the configured operator key");
@@ -124,9 +141,7 @@ pub fn ark_handoff_from_bip353(
     if crate::ark::ArkNetwork::from_asp_name(&info.network)? != network {
         bail!("ASP network does not match the intended handoff network");
     }
-    if amount_sats < info.dust_limit_sats {
-        bail!("Ark amount is below the ASP dust limit");
-    }
+    discovery.validate_vtxo_amount(amount_sats)?;
     Ok(format!(
         "bitcoin:?ark={address}&amount={}",
         fmt_btc(amount_sats)
@@ -379,7 +394,7 @@ mod tests {
 
     #[test]
     fn dnssec_ark_handoff_requires_exact_network_amount_and_independent_asp_pin() {
-        use crate::ark::{ArkAspInfo, ArkNetwork};
+        use crate::ark::{ArkAspDiscovery, ArkAspInfo, ArkNetwork};
         let ark_address = address("tark", 0, key(1), key(2));
         let uri = format!("bitcoin:?ark={ark_address}&amount=0.00000500");
         let resolution = satspath_core::Bip353Resolution {
@@ -400,8 +415,13 @@ mod tests {
             boarding_descriptor_template: None,
             fees: None,
         };
+        let discovery = ArkAspDiscovery {
+            info,
+            vtxo_min_sats: 400,
+            vtxo_max_sats: Some(2_000),
+        };
         let check = |res: &satspath_core::Bip353Resolution, amount, network, pin| {
-            ark_handoff_from_bip353(res, amount, network, pin, &info)
+            ark_handoff_from_bip353_at(res, amount, network, pin, &discovery, 1_700_000_299)
         };
         assert_eq!(
             check(&resolution, 500, ArkNetwork::Signet, key(1)).unwrap(),
@@ -410,6 +430,15 @@ mod tests {
         assert!(check(&resolution, 501, ArkNetwork::Signet, key(1)).is_err());
         assert!(check(&resolution, 500, ArkNetwork::Mutinynet, key(1)).is_err());
         assert!(check(&resolution, 500, ArkNetwork::Signet, key(3)).is_err());
+        assert!(ark_handoff_from_bip353_at(
+            &resolution,
+            500,
+            ArkNetwork::Signet,
+            key(1),
+            &discovery,
+            1_700_000_300,
+        )
+        .is_err());
         let mut changed = resolution;
         changed.dnssec_validated = false;
         assert!(check(&changed, 500, ArkNetwork::Signet, key(1)).is_err());

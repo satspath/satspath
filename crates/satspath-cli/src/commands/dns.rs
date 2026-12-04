@@ -159,13 +159,15 @@ pub async fn cmd_dns_ark_handoff(
         chrono::Utc::now().timestamp(),
     )
     .await?;
-    let info = LiveArkAspClient::new(asp, network).get_asp_info().await?;
+    let discovery = LiveArkAspClient::new(asp, network)
+        .get_asp_discovery()
+        .await?;
     let handoff_uri = satspath_router::ark_receive::ark_handoff_from_bip353(
         &resolution,
         amount_sats,
         network,
         pin,
-        &info,
+        &discovery,
     )?;
     println!(
         "{}",
@@ -173,7 +175,7 @@ pub async fn cmd_dns_ark_handoff(
             "status": "ark_handoff",
             "resolution": resolution,
             "amount_sats": amount_sats,
-            "network": info.network,
+            "network": discovery.info().network,
             "handoff_uri": handoff_uri,
         })
     );

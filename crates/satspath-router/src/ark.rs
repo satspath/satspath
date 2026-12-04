@@ -171,6 +171,35 @@ impl ArkAspInfo {
     }
 }
 
+/// ASP metadata and its advertised off-chain output limits.
+#[derive(Debug, Clone)]
+pub struct ArkAspDiscovery {
+    pub(crate) info: ArkAspInfo,
+    pub(crate) vtxo_min_sats: u64,
+    pub(crate) vtxo_max_sats: Option<u64>,
+}
+
+impl ArkAspDiscovery {
+    pub fn info(&self) -> &ArkAspInfo {
+        &self.info
+    }
+
+    pub fn validate_vtxo_amount(&self, amount_sats: u64) -> Result<()> {
+        let minimum = self.vtxo_min_sats.max(self.info.dust_limit_sats);
+        anyhow::ensure!(
+            amount_sats >= minimum,
+            "Ark amount is below the ASP minimum of {minimum} sats"
+        );
+        if let Some(maximum) = self.vtxo_max_sats {
+            anyhow::ensure!(
+                amount_sats <= maximum,
+                "Ark amount exceeds the ASP maximum of {maximum} sats"
+            );
+        }
+        Ok(())
+    }
+}
+
 /// Subset of arkd v0.9.16 GetInfoResponse used for discovery.
 /// Fee expressions are decoded but cannot be translated into a fixed/ppm schedule.
 #[cfg(feature = "std")]
@@ -183,9 +212,15 @@ struct ArkdInfoResponse {
     unilateral_exit_delay: i64,
     #[serde(deserialize_with = "deserialize_arkd_int64")]
     dust: i64,
+    vtxo_min_amount: Option<ArkdAmount>,
+    vtxo_max_amount: Option<ArkdAmount>,
     #[serde(rename = "fees")]
     _fees: ArkdFeeInfo,
 }
+
+#[cfg(feature = "std")]
+#[derive(Clone, Copy, Deserialize)]
+struct ArkdAmount(#[serde(deserialize_with = "deserialize_arkd_int64")] i64);
 
 #[cfg(feature = "std")]
 #[derive(Deserialize)]
@@ -858,6 +893,12 @@ impl LiveArkAspClient {
     /// Query `GET {server_url}/v1/info` on the live Ark ASP node and validate the returned parameters.
     #[cfg(feature = "std")]
     pub async fn get_asp_info(&self) -> Result<ArkAspInfo> {
+        Ok(self.get_asp_discovery().await?.info)
+    }
+
+    /// Discover the ASP and retain its advertised VTXO amount policy.
+    #[cfg(feature = "std")]
+    pub async fn get_asp_discovery(&self) -> Result<ArkAspDiscovery> {
         let url = format!("{}/v1/info", self.server_url);
         self.validate_endpoint(&url)?;
 
@@ -883,10 +924,31 @@ impl LiveArkAspClient {
         let body = read_bounded_bytes(resp, 64 * 1024).await?;
         let wire: ArkdInfoResponse =
             serde_json::from_slice(&body).context("decoding arkd info JSON")?;
+        let vtxo_min_sats = wire
+            .vtxo_min_amount
+            .map_or(0, |amount| amount.0)
+            .try_into()
+            .context("ASP vtxoMinAmount must be non-negative")?;
+        let vtxo_max_sats = match wire.vtxo_max_amount {
+            None | Some(ArkdAmount(-1)) => None,
+            Some(ArkdAmount(amount)) => Some(
+                amount
+                    .try_into()
+                    .context("ASP vtxoMaxAmount must be non-negative or -1")?,
+            ),
+        };
+        anyhow::ensure!(
+            vtxo_max_sats.is_none_or(|maximum| maximum >= vtxo_min_sats),
+            "ASP VTXO maximum is below its advertised minimum"
+        );
         let info = ArkAspInfo::try_from(wire)?;
         info.validate()?;
         self.validate_network(&info)?;
-        Ok(info)
+        Ok(ArkAspDiscovery {
+            info,
+            vtxo_min_sats,
+            vtxo_max_sats,
+        })
     }
 
     /// Construct and validate an out-of-round (`ArkSettlementHandoff::OutOfRound`) handoff using live ASP parameters.
