@@ -349,6 +349,20 @@ struct WalletRecoverArgs {
 enum DnsCommand {
     /// Resolve ₿user@domain (or user@domain) via DNSSEC-backed BIP-353.
     Resolve(DnsResolveArgs),
+    /// Prepare an Ark handoff from DNSSEC and a pinned test-network ASP.
+    ArkHandoff {
+        name: String,
+        #[arg(long)]
+        amount_sats: u64,
+        #[arg(long)]
+        network: String,
+        /// HTTPS origin of the independently configured ASP.
+        #[arg(long)]
+        asp: String,
+        /// Independently obtained compressed ASP operator key.
+        #[arg(long)]
+        asp_key: String,
+    },
     /// Prepare an exact-amount handoff from a DNSSEC-verified Silent Payments-only name.
     SilentHandoff {
         /// The BIP-353 name to resolve.
@@ -659,6 +673,15 @@ async fn main() -> Result<()> {
                     args.onchain_amount_sats.zip(args.network),
                 )
                 .await?
+            }
+            DnsCommand::ArkHandoff {
+                name,
+                amount_sats,
+                network,
+                asp,
+                asp_key,
+            } => {
+                commands::cmd_dns_ark_handoff(&name, amount_sats, &network, &asp, &asp_key).await?
             }
             DnsCommand::SilentHandoff {
                 name,
