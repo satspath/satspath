@@ -285,12 +285,8 @@ and an independently verified profile identity public key. It checks the profile
 signature and the selected on-chain method's ownership proof. The result
 includes the key and earliest known expiry. The default browser package supports
 typed DNSSEC handoffs. For pinned signed on-chain profiles in the browser,
-build with the optional `signed-profile-handoff` feature and call
+import from `@satspath/wasm/signed-profile` and call
 `ChainResolver.prepare_profile_handoff_async(request, identityPin)`.
-
-```sh
-wasm-pack build crates/satspath-wasm --target web --release -- --features signed-profile-handoff
-```
 
 For a Lightning Address in native Rust, set `HandoffRail::Lightning` and call
 `satspath_sdk::sdk_handoff::resolve_lightning_handoff` with a profile resolver,
@@ -300,11 +296,28 @@ invoice, and checks its payee, network, amount and expiry. The result contains a
 BOLT11 invoice in `payment_uri` and the earliest expiry of the invoice, proof
 and profile.
 
-The optional browser build also exposes
+The signed-profile browser build also exposes
 `ChainResolver.prepare_lightning_handoff_async(request, identityPin, receiverPin)`.
 The profile, ownership and LNURL endpoints require CORS. The invoice callback
 uses the same HTTPS origin as the Lightning Address metadata. Rust and WASM
 apply the same proof and signed BOLT11 checks.
+
+```typescript
+import init, {
+  ChainResolver,
+  type LightningHandoffRequest,
+} from "@satspath/wasm/signed-profile";
+
+await init();
+const resolver = new ChainResolver();
+export async function prepareLightning(
+  request: LightningHandoffRequest,
+  identityPin: string,
+  receiverPin: string,
+) {
+  return resolver.prepare_lightning_handoff_async(request, identityPin, receiverPin);
+}
+```
 
 For native Ark, use `HandoffRequest<ArkNetwork>` with `HandoffRail::Ark` and
 call `satspath_sdk::sdk_handoff::resolve_ark_dns_handoff` with the ASP origin

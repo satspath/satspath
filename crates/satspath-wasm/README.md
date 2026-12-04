@@ -14,7 +14,9 @@ if (quoteResult.status === "ok") console.log(quoteResult.qr);
 
 Use the default web export with Vite or browser-native ES modules.
 `@satspath/wasm/bundler` is available for bundlers that support static WASM
-imports. The package exports TypeScript declarations for both targets.
+imports. Use `@satspath/wasm/signed-profile` for typed signed on-chain profiles
+and Lightning Address handoffs. Its static-WASM counterpart is
+`@satspath/wasm/signed-profile/bundler`. All exports include TypeScript declarations.
 Post-quantum cryptography is available in a separate opt-in source build.
 
 ## Build and release
