@@ -6,18 +6,32 @@
 //! warnings and must never be used on mainnet.
 
 use anyhow::Result;
+use bitcoin::Network;
+use serde::Serialize;
+
+use super::qr::bitcoin_uri;
 
 use satspath_core::bip321::{parse_bip321, Bip321Instruction};
 use satspath_core::bip353::{
-    resolve_bip353_with, DnssecPolicy, DohTxtResolver, HickoryDnssecTxtResolver,
+    resolve_bip353_with, Bip353Resolution, DnssecPolicy, DohTxtResolver, HickoryDnssecTxtResolver,
 };
 
 /// Resolve and print a BIP-353 DNS payment instruction with local DNSSEC validation by default.
 ///
 /// `allow_insecure` uses DoH without DNSSEC validation for development. `json`
 /// selects JSON output; otherwise prints a human-readable preview. Resolution
-/// failures are printed and return `Ok(())`; JSON serialization errors propagate.
-pub async fn cmd_dns_resolve(name: &str, json: bool, allow_insecure: bool) -> Result<()> {
+/// failures in discovery mode are printed and return `Ok(())`. The optional
+/// on-chain handoff mode requires strict DNSSEC and returns an error on failure.
+pub async fn cmd_dns_resolve(
+    name: &str,
+    json: bool,
+    allow_insecure: bool,
+    onchain: Option<(u64, Network)>,
+) -> Result<()> {
+    if let Some((sats, _)) = onchain {
+        satspath_core::validation::validate_amount_sats(sats)?;
+        anyhow::ensure!(!allow_insecure, "on-chain handoffs require strict DNSSEC");
+    }
     let policy = if allow_insecure {
         DnssecPolicy::DevInsecure
     } else {
@@ -32,6 +46,20 @@ pub async fn cmd_dns_resolve(name: &str, json: bool, allow_insecure: bool) -> Re
         let resolver = HickoryDnssecTxtResolver::new();
         resolve_bip353_with(&resolver, name, policy, now).await
     };
+
+    if let Some((amount_sats, network)) = onchain {
+        let resolution = result?;
+        let report = onchain_report(&resolution, amount_sats, network)?;
+        if json {
+            println!("{}", serde_json::to_string_pretty(&report)?);
+        } else {
+            println!("Name:   {}", report.resolution.name.display);
+            println!("DNSSEC: verified");
+            println!("Network: {}", report.network);
+            println!("On-chain handoff: {}", report.handoff_uri);
+        }
+        return Ok(());
+    }
 
     if json {
         // JSON mode prints ONLY JSON — success or a structured error object.
@@ -103,6 +131,30 @@ pub async fn cmd_dns_resolve(name: &str, json: bool, allow_insecure: bool) -> Re
     Ok(())
 }
 
+#[derive(Serialize)]
+struct OnchainReport<'a> {
+    status: &'static str,
+    resolution: &'a Bip353Resolution,
+    amount_sats: u64,
+    network: Network,
+    handoff_uri: String,
+}
+
+fn onchain_report(
+    resolution: &Bip353Resolution,
+    amount_sats: u64,
+    network: Network,
+) -> Result<OnchainReport<'_>> {
+    let address = resolution.onchain_address(amount_sats, network)?;
+    Ok(OnchainReport {
+        status: "onchain_handoff",
+        resolution,
+        amount_sats,
+        network,
+        handoff_uri: bitcoin_uri(&address.to_string(), amount_sats),
+    })
+}
+
 fn describe(instr: &Bip321Instruction) -> String {
     match instr {
         Bip321Instruction::Onchain {
@@ -118,5 +170,48 @@ fn describe(instr: &Bip321Instruction) -> String {
         Bip321Instruction::Unknown { key, required, .. } => {
             format!("unknown parameter '{key}' (required={required})")
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+
+    #[test]
+    fn direct_onchain_flags_require_a_network_and_disallow_insecure_dns() {
+        let command = ["satspath", "dns", "resolve", "alice@example.com"];
+        let amount = ["--onchain-amount-sats", "1"];
+        let network = ["--network", "bitcoin"];
+        let valid = [&command[..], &amount, &network].concat();
+        assert!(crate::Cli::try_parse_from(valid.iter()).is_ok());
+        assert!(crate::Cli::try_parse_from([&command[..], &amount].concat()).is_err());
+        assert!(crate::Cli::try_parse_from([&command[..], &network].concat()).is_err());
+        assert!(crate::Cli::try_parse_from(
+            valid.into_iter().chain(["--allow-insecure-dns-for-dev"])
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn direct_onchain_report_binds_one_sat_without_claiming_profile_ownership() {
+        let address = "bc1qztwy6xen3zdtt7z0vrgapmjtfz8acjkfp5fp7l";
+        let resolution = Bip353Resolution {
+            name: satspath_core::bip353::parse_bip353_name("alice@example.com").unwrap(),
+            bitcoin_uri: format!("bitcoin:{address}"),
+            dnssec_validated: true,
+            ttl_seconds: Some(300),
+            resolved_at: 1_700_000_000,
+            warnings: vec![],
+        };
+        let report = onchain_report(&resolution, 1, Network::Bitcoin).unwrap();
+        let json = serde_json::to_value(report).unwrap();
+        assert_eq!(
+            json["handoff_uri"],
+            format!("bitcoin:{address}?amount=0.00000001")
+        );
+        assert_eq!(json["amount_sats"], 1);
+        assert_eq!(json["resolution"]["dnssec_validated"], true);
+        assert!(json.get("ownership").is_none());
     }
 }

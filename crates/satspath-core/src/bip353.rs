@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
-use crate::bip321::parse_bip321;
+use crate::bip321::{parse_bip321, Bip321Instruction};
 use crate::errors::{Result, SatsPathError};
 use crate::validation::assert_no_private_material;
 
@@ -56,6 +56,56 @@ pub struct Bip353Resolution {
     pub ttl_seconds: Option<u32>,
     pub resolved_at: i64,
     pub warnings: Vec<String>,
+}
+
+impl Bip353Resolution {
+    /// Get the network-checked destination of a fresh, DNSSEC-validated on-chain record.
+    /// Callers must obtain the resolution through a trusted DNSSEC resolver.
+    pub fn onchain_address(
+        &self,
+        amount_sats: u64,
+        network: bitcoin::Network,
+    ) -> Result<bitcoin::Address> {
+        if !self.dnssec_validated {
+            return Err(SatsPathError::Bip353Unauthenticated);
+        }
+        satspath_handoff::amount(amount_sats).map_err(SatsPathError::InvalidPaymentUri)?;
+        let parsed = parse_bip321(&self.bitcoin_uri)?;
+        let address = parsed
+            .address
+            .ok_or_else(|| SatsPathError::Bip353("record has no on-chain address".into()))?;
+        if parsed
+            .instructions
+            .iter()
+            .any(|instruction| match instruction {
+                Bip321Instruction::Onchain { .. } => false,
+                Bip321Instruction::Unknown {
+                    key,
+                    required: false,
+                    ..
+                } => !matches!(key.as_str(), "label" | "message"),
+                _ => true,
+            })
+        {
+            return Err(SatsPathError::Bip353(
+                "record contains additional payment instructions".into(),
+            ));
+        }
+        if let Some(amount) = parsed.amount_btc {
+            let published =
+                satspath_handoff::btc_amount(&amount).map_err(SatsPathError::InvalidPaymentUri)?;
+            if published != amount_sats {
+                return Err(SatsPathError::Bip353(
+                    "published amount does not match request".into(),
+                ));
+            }
+        }
+        address
+            .parse::<bitcoin::Address<_>>()
+            .map_err(|error| SatsPathError::InvalidPaymentUri(error.to_string()))?
+            .require_network(network)
+            .map_err(|error| SatsPathError::InvalidPaymentUri(error.to_string()))
+    }
 }
 
 /// A single TXT resource record: its ordered RDATA character-strings plus the
@@ -512,6 +562,56 @@ mod tests {
             resolver.insert(&name.dns_name, r);
         }
         resolve_bip353_with(&resolver, input, policy, NOW).await
+    }
+
+    #[tokio::test]
+    async fn direct_onchain_handoff_requires_authenticated_exact_payment_terms() {
+        use bitcoin::Network;
+
+        let address = "bc1qztwy6xen3zdtt7z0vrgapmjtfz8acjkfp5fp7l";
+        let raw = format!("bitcoin:{address}?amount=0.00000001&label=Example");
+        let verified = resolve(
+            vec![txt(&[&raw], true)],
+            "alice@example.com",
+            DnssecPolicy::Strict,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            verified
+                .onchain_address(1, Network::Bitcoin)
+                .unwrap()
+                .to_string(),
+            address
+        );
+        assert!(verified.onchain_address(2, Network::Bitcoin).is_err());
+        assert!(verified.onchain_address(1, Network::Regtest).is_err());
+        assert!(verified.onchain_address(0, Network::Bitcoin).is_err());
+
+        let unverified = resolve(
+            vec![txt(&[&raw], false)],
+            "alice@example.com",
+            DnssecPolicy::DevInsecure,
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            unverified.onchain_address(1, Network::Bitcoin),
+            Err(SatsPathError::Bip353Unauthenticated)
+        ));
+
+        for uri in [
+            format!("bitcoin:{address}?sp=sp1example"),
+            format!("bitcoin:{address}?ark=ark1example"),
+            format!("bitcoin:{address}?req-future=1"),
+            "bitcoin:?lno=lno1example".into(),
+        ] {
+            let record = Bip353Resolution {
+                bitcoin_uri: uri,
+                ..verified.clone()
+            };
+            assert!(record.onchain_address(1, Network::Bitcoin).is_err());
+        }
     }
 
     /// Verifies parsing a BIP-353 name with a leading `₿` prefix.
