@@ -51,7 +51,12 @@ pub async fn cmd_dns_resolve(
 
     if let Some((amount_sats, network)) = onchain {
         let resolution = result?;
-        let report = onchain_report(&resolution, amount_sats, network)?;
+        let report = onchain_report(
+            &resolution,
+            amount_sats,
+            network,
+            chrono::Utc::now().timestamp(),
+        )?;
         if json {
             println!("{}", serde_json::to_string_pretty(&report)?);
         } else {
@@ -164,8 +169,9 @@ fn onchain_report(
     resolution: &Bip353Resolution,
     amount_sats: u64,
     network: Network,
+    now: i64,
 ) -> Result<OnchainReport<'_>> {
-    let address = resolution.onchain_address(amount_sats, network)?;
+    let address = resolution.onchain_address_at(amount_sats, network, now)?;
     Ok(OnchainReport {
         status: "onchain_handoff",
         resolution,
@@ -224,7 +230,8 @@ mod tests {
             resolved_at: 1_700_000_000,
             warnings: vec![],
         };
-        let report = onchain_report(&resolution, 1, Network::Bitcoin).unwrap();
+        let report =
+            onchain_report(&resolution, 1, Network::Bitcoin, resolution.resolved_at).unwrap();
         let json = serde_json::to_value(report).unwrap();
         assert_eq!(
             json["handoff_uri"],
