@@ -254,3 +254,77 @@ An amountless receive pointer is not an approved amount-bound payment.
 The generated `.d.ts` and actual Rust signatures are authoritative for the
 checkout. Run `node --test docs/tests/*.test.mjs` for documentation checks; this
 does not compile WASM or certify a TypeScript application against generated types.
+
+## 6. Typed handoffs from Rust and WASM
+
+The Rust API `satspath_sdk::sdk_handoff::resolve_bip353_handoff` and
+the browser's `Bip353Resolver.prepare_handoff_async` share amount, network
+and freshness checks for records that advertise one payment rail. Both return
+the payment URI and the DNSSEC proof's expiry in Unix seconds. The browser verifies DNSSEC via its existing DoH
+resolver. Choose `onchain` or `silent_payment` for a direct DNS instruction.
+
+Run the [native Rust example](../crates/satspath-core/examples/dns_handoff.rs)
+with a public signet alias that accepts the example's amount.
+
+```typescript
+import init, { Bip353Resolver, type Bip353Handoff } from "/satspath-wasm/satspath_wasm.js";
+
+await init();
+const resolver = new Bip353Resolver();
+const handoff: Bip353Handoff = await resolver.prepare_handoff_async({
+  alias: "alice@example.com",
+  amount_sats: 21000,
+  network: "signet",
+  rail: "onchain",
+});
+console.log(handoff.proof.expires_at, handoff.payment_uri);
+```
+
+On native Rust, `resolve_signed_profile_handoff` accepts the same request shape
+and an independently verified profile identity public key. It checks the profile
+signature and the selected on-chain method's ownership proof. The result
+includes the key and earliest known expiry. The default browser package supports
+typed DNSSEC handoffs. For pinned signed on-chain profiles in the browser,
+import from `@satspath/wasm/signed-profile` and call
+`ChainResolver.prepare_profile_handoff_async(request, identityPin)`.
+
+For a Lightning Address in native Rust, set `HandoffRail::Lightning` and call
+`satspath_sdk::sdk_handoff::resolve_lightning_handoff` with a profile resolver,
+the request, the independently known profile identity key and the receiver
+node key. The SDK refreshes the receiver-bound well-known proof, requests an
+invoice, and checks its payee, network, amount and expiry. The result contains a
+BOLT11 invoice in `payment_uri` and the earliest expiry of the invoice, proof
+and profile.
+
+The signed-profile browser build also exposes
+`ChainResolver.prepare_lightning_handoff_async(request, identityPin, receiverPin)`.
+The profile, ownership and LNURL endpoints require CORS. The invoice callback
+uses the same HTTPS origin as the Lightning Address metadata. Rust and WASM
+apply the same proof and signed BOLT11 checks.
+
+```typescript
+import init, {
+  ChainResolver,
+  type LightningHandoffRequest,
+} from "@satspath/wasm/signed-profile";
+
+await init();
+const resolver = new ChainResolver();
+export async function prepareLightning(
+  request: LightningHandoffRequest,
+  identityPin: string,
+  receiverPin: string,
+) {
+  return resolver.prepare_lightning_handoff_async(request, identityPin, receiverPin);
+}
+```
+
+For native Ark, use `HandoffRequest<ArkNetwork>` with `HandoffRail::Ark` and
+call `satspath_sdk::sdk_handoff::resolve_ark_dns_handoff` with the ASP origin
+and its independent operator pin. The result preserves the exact Ark network,
+including Mutinynet, and the verifier checks the DNS proof and ASP VTXO limits.
+
+For a DNSSEC BOLT12 offer in native Rust, use `HandoffRail::Bolt12` with
+`resolve_bolt12_dns_handoff`. The configured HTTPS gateway returns the invoice.
+The SDK returns it in the same handoff shape and limits its validity to the
+earliest DNS, offer or invoice expiry.

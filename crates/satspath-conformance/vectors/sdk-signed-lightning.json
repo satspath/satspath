@@ -1,0 +1,42 @@
+{
+  "invoice": "lntbs25u1pj48ugqdpz2dshgu6sv96xsgr5v4ehggrxd9u8gatjv5pp5qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqssp5qgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpq9qrsgqxq8z8s6xqqcqpjx2w3dpd4kvwg830yfkm2hwwynchv0yukt5e33pnsu3w89q6gyjtrfumjvf8sf4f4n8ukhuedz447z62egwh5dcet2ndja6un655s0pspmhmpld",
+  "proof_body": "SatsPath Lightning Ownership v1\nidentity=02989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f\nmethod=ln-address:verified-lightning@example.com\nlightning_address=verified-lightning@example.com\nreceiver_pubkey=03f991f944d1e1954a7fc8b9bf62e0d78f015f4c07762d505e20e6c45260a3661b\nnonce=abababababababababababababababab\n",
+  "receiver": "03f991f944d1e1954a7fc8b9bf62e0d78f015f4c07762d505e20e6c45260a3661b",
+  "signed": {
+    "profile": {
+      "alias": "verified-lightning@example.com",
+      "identity_pubkey": "02989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f",
+      "method_verifications": [
+        {
+          "method_descriptor": "ln-address:verified-lightning@example.com",
+          "status": {
+            "expires_at": null,
+            "proof": {
+              "expected_body_hash": "22256f8630a60426e7f252275defbb6c796b518289da32f559759c2ce87443b2",
+              "nonce": "abababababababababababababababab",
+              "proof": "WellKnownChallenge",
+              "url": "https://example.com/.well-known/satspath/lightning/verified-lightning"
+            },
+            "proof_type": "LightningAddressChallenge",
+            "status": "Verified",
+            "verified_at": 1700000000
+          }
+        }
+      ],
+      "methods": [
+        {
+          "bolt12": null,
+          "label": "Signet",
+          "lightning_address": "verified-lightning@example.com",
+          "lnurl": null,
+          "receiver_pubkey": "03f991f944d1e1954a7fc8b9bf62e0d78f015f4c07762d505e20e6c45260a3661b",
+          "type": "Lightning"
+        }
+      ],
+      "pqc_required": false,
+      "revoked": false,
+      "updated_at": 1700000000
+    },
+    "signature": "b473597bd1581929a6d411aec5ef9dcca782a659ce6e2fc8b75a2e2da679563e4d2e93037a9255e53b6e3aa663fe3ddfca64dd14a6ce91d423b798d3cf4f8dec"
+  }
+}

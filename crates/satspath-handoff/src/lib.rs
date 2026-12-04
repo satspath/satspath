@@ -167,6 +167,11 @@ pub fn onchain(address: &str, network: Network) -> Result<(), String> {
     Ok(())
 }
 
+/// Format satoshis as an exact, eight-decimal bitcoin amount.
+pub fn format_btc_amount(sats: u64) -> String {
+    format!("{}.{:08}", sats / 100_000_000, sats % 100_000_000)
+}
+
 /// Decode a wallet handoff address and reject legacy encodings shared by
 /// regtest and public test networks.
 pub fn onchain_handoff_address(address: &str, network: Network) -> Result<Address, String> {
@@ -279,16 +284,45 @@ pub fn bolt11_profile(value: &str, network: Network, now: u64) -> Result<(), Str
 pub fn bolt11(value: &str, sats: u64, network: Network, now: u64) -> Result<(), String> {
     amount(sats)?;
     let invoice = Bolt11Invoice::from_str(value).map_err(|e| e.to_string())?;
+    verify_bolt11_terms(&invoice, sats, network, now)?;
+    Ok(())
+}
+
+/// Verify the invoice against the receiver key and return its expiry in seconds.
+pub fn bolt11_bound(
+    value: &str,
+    sats: u64,
+    network: Network,
+    now: u64,
+    receiver: bitcoin::secp256k1::PublicKey,
+) -> Result<u64, String> {
+    amount(sats)?;
+    if value.is_empty() || value.len() > 4_096 || !value.is_ascii() || value.trim() != value {
+        return Err("invalid BOLT11 payload".into());
+    }
+    let invoice = Bolt11Invoice::from_str(value).map_err(|e| e.to_string())?;
+    let expiry = verify_bolt11_terms(&invoice, sats, network, now)?;
+    if invoice.recover_payee_pub_key() != receiver {
+        return Err("invoice receiver key mismatch".into());
+    }
+    Ok(expiry)
+}
+
+fn verify_bolt11_terms(
+    invoice: &Bolt11Invoice,
+    sats: u64,
+    network: Network,
+    now: u64,
+) -> Result<u64, String> {
     let expected_msats = sats.checked_mul(1000).ok_or("amount overflow in msats")?;
+    let expiry = invoice.expires_at().ok_or("invoice expiry unavailable")?;
     if invoice.network() != network
         || invoice.amount_milli_satoshis() != Some(expected_msats)
-        || invoice
-            .expires_at()
-            .is_none_or(|expiry| expiry <= Duration::from_secs(now))
+        || expiry <= Duration::from_secs(now)
     {
         return Err("invoice network, amount, or expiry mismatch".into());
     }
-    Ok(())
+    Ok(expiry.as_secs())
 }
 
 /// Read one canonical bigsize integer without reading past the supplied TLV bytes.

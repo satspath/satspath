@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 
 const packageDir = resolve(process.argv[2] ?? "pkg/satspath-wasm");
 const chromium = process.env.CHROMIUM ?? "google-chrome";
+const signedProfileBuild = process.argv.includes("--signed-profile-handoff");
 const browserHome = await mkdtemp(join(tmpdir(), "satspath-browser-"));
 
 const html = `<!doctype html><meta charset="utf-8"><script type="module">
@@ -15,10 +16,16 @@ const html = `<!doctype html><meta charset="utf-8"><script type="module">
   const check = (condition, description) => { if (!condition) throw new Error(description); };
   try {
     const {
-      default: init, ChainResolver, derive_identity_keypair_from_seed, quote, sign_profile_json,
+      default: init, Bip353Resolver, ChainResolver, derive_identity_keypair_from_seed, quote, sign_profile_json,
     } = await import("/satspath_wasm.js");
     await init();
     const alias = "alice@example.com";
+    await new Bip353Resolver().prepare_handoff_async({
+      alias, amount_sats: 0, network: "bitcoin", rail: "onchain",
+    }).then(
+      () => { throw new Error("typed DNS handoff accepted a zero amount"); },
+      error => check(error?.code === "InvalidRequest", "typed DNS handoff must reject a zero amount"),
+    );
     const keys = derive_identity_keypair_from_seed(new Uint8Array(32).fill(42), 7);
     const address = "bc1qztwy6xen3zdtt7z0vrgapmjtfz8acjkfp5fp7l";
     const profile = {
@@ -34,9 +41,25 @@ const html = `<!doctype html><meta charset="utf-8"><script type="module">
     let externalLookups = 0;
     let remote = signed;
     let previousSuffix = false;
+    let lightningFixture;
     window.fetch = async (input, options) => {
       const url = new URL(input instanceof Request ? input.url : input, location.href);
       if (url.origin === location.origin) return fetchLocal(input, options);
+      if (lightningFixture && url.origin === "https://example.com") {
+        if (url.pathname === "/.well-known/satspath/lightning/verified-lightning") {
+          return new Response(lightningFixture.proof_body);
+        }
+        if (url.pathname === "/.well-known/lnurlp/verified-lightning") {
+          return Response.json({
+            tag: "payRequest", minSendable: 2500000, maxSendable: 2500000,
+            callback: "https://example.com/fetch-fixture-invoice",
+          });
+        }
+        if (url.pathname === "/fetch-fixture-invoice") {
+          check(url.search === "?amount=2500000", "incorrect amount sent to LNURL");
+          return Response.json({pr: lightningFixture.invoice});
+        }
+      }
       if (url.href === "https://example.com/.well-known/satspath/alice") {
         externalLookups++;
         return previousSuffix ? new Response(null, {status: 404}) : Response.json(remote);
@@ -63,6 +86,42 @@ const html = `<!doctype html><meta charset="utf-8"><script type="module">
     check(local.recipient.profile_signature_verified && !local.recipient.identifier_verified,
       "browser quote must distinguish profile signature from identifier verification");
     check(externalLookups === 0, "local registry caused an HTTPS profile lookup");
+
+    if (${signedProfileBuild}) {
+      const fixture = await (await fetchLocal("/signed-onchain-fixture")).json();
+      registry.add_profile(JSON.stringify(fixture));
+      const request = {alias: fixture.profile.alias, amount_sats: 1, network: "regtest", rail: "onchain"};
+      const pin = fixture.profile.identity_pubkey;
+      const handoff = await chain.prepare_profile_handoff_async(request, pin);
+      const expected = "bitcoin:" + fixture.profile.methods[0].address + "?amount=0.00000001";
+      check(handoff.payment_uri === expected && handoff.proof.source === "signed_profile" &&
+        handoff.proof.identity_pubkey === pin, "pinned signed profile handoff differs from the fixture");
+      await chain.prepare_profile_handoff_async(request, profile.identity_pubkey).then(
+        () => { throw new Error("signed profile accepted the wrong identity pin"); },
+        error => check(error?.code === "HandoffRejected", "expected a rejected identity pin"),
+      );
+      await chain.prepare_profile_handoff_async({...request, alias, network: "bitcoin"}, profile.identity_pubkey).then(
+        () => { throw new Error("signed profile handoff accepted a method without ownership proof"); },
+        error => check(error?.code === "HandoffRejected", "expected a rejected ownership proof"),
+      );
+      check(externalLookups === 0, "profile handoff made an unexpected HTTPS profile lookup");
+
+      lightningFixture = await (await fetchLocal("/signed-lightning-fixture")).json();
+      registry.add_profile(JSON.stringify(lightningFixture.signed));
+      const lightning = lightningFixture.signed.profile;
+      const lightningRequest = {alias: lightning.alias, amount_sats: 2500, network: "signet", rail: "lightning"};
+      const invoice = await chain.prepare_lightning_handoff_async(
+        lightningRequest, lightning.identity_pubkey, lightningFixture.receiver
+      );
+      check(invoice.payment_uri === lightningFixture.invoice && invoice.proof.source === "signed_profile",
+        "browser did not return the verified Signet invoice");
+      await chain.prepare_lightning_handoff_async(
+        {...lightningRequest, network: "testnet"}, lightning.identity_pubkey, lightningFixture.receiver
+      ).then(
+        () => { throw new Error("browser accepted the wrong BOLT11 network"); },
+        error => check(error?.code === "HandoffRejected", "expected a rejected BOLT11 network"),
+      );
+    }
 
     const resolvedQuote = await quote(alias, 1);
     check(resolvedQuote.status === "ok" && resolvedQuote.qr === local.qr,
@@ -97,6 +156,15 @@ const server = createServer(async (request, response) => {
     if (request.url === "/") {
       response.setHeader("Content-Type", "text/html; charset=utf-8");
       response.end(html);
+      return;
+    }
+    const fixturePath = {
+      "/signed-onchain-fixture": "sdk-signed-onchain.json",
+      "/signed-lightning-fixture": "sdk-signed-lightning.json",
+    }[request.url];
+    if (signedProfileBuild && fixturePath) {
+      response.setHeader("Content-Type", "application/json");
+      response.end(await readFile(new URL("../../satspath-conformance/vectors/" + fixturePath, import.meta.url)));
       return;
     }
     const file = request.url.slice(1);

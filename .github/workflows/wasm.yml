@@ -52,6 +52,10 @@ jobs:
       - run: node crates/satspath-wasm/tests/browser-smoke.mjs pkg/release
         env:
           CHROMIUM: ${{ steps.chrome.outputs.chrome-path }}
+      - name: Exercise signed-profile handoffs from the packaged browser build
+        env:
+          CHROMIUM: ${{ steps.chrome.outputs.chrome-path }}
+        run: node crates/satspath-wasm/tests/browser-smoke.mjs pkg/release/signed-profile --signed-profile-handoff
       - run: npm ci --prefix examples/wasm-vite
       - run: npm run build --prefix examples/wasm-vite
       - name: Exercise the packed WASM SDK from a clean Vite project

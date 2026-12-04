@@ -7,3 +7,13 @@ trap 'rm -rf -- "$consumer"' EXIT
 cp examples/wasm-vite/{index.html,package.json,package-lock.json,src.jsx} "$consumer/"
 npm install --prefix "$consumer" --no-audit --no-fund --save-exact "$archive"
 npm run build --prefix "$consumer"
+node --input-type=module - "$consumer/src.jsx" <<'JS'
+import { readFileSync, writeFileSync } from "node:fs";
+import assert from "node:assert/strict";
+
+const entry = process.argv[2];
+const source = readFileSync(entry, "utf8");
+assert.ok(source.includes('"@satspath/wasm"'));
+writeFileSync(entry, source.replace('"@satspath/wasm"', '"@satspath/wasm/signed-profile"'));
+JS
+npm run build --prefix "$consumer"

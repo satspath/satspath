@@ -117,7 +117,7 @@ pub fn ark_handoff_from_bip353(
     )
 }
 
-fn ark_handoff_from_bip353_at(
+pub(crate) fn ark_handoff_from_bip353_at(
     resolution: &satspath_core::Bip353Resolution,
     amount_sats: u64,
     network: crate::ark::ArkNetwork,
@@ -442,6 +442,39 @@ mod tests {
             check(&resolution, 500, ArkNetwork::Signet, key(1)).unwrap(),
             uri
         );
+        #[cfg(feature = "std")]
+        {
+            use satspath_core::sdk_handoff::{HandoffRail, HandoffRequest};
+            let mut mutinynet = discovery.clone();
+            mutinynet.info.network = "mutinynet".into();
+            let request = HandoffRequest {
+                alias: "alice@example.com".into(),
+                amount_sats: 500,
+                network: ArkNetwork::Mutinynet,
+                rail: HandoffRail::Ark,
+            };
+            let prepared = crate::sdk_ark::prepare_ark_dns_handoff_at(
+                &request,
+                &resolution,
+                &mutinynet,
+                key(1),
+                1_700_000_299,
+            )
+            .unwrap();
+            assert_eq!(prepared.payment_uri, uri);
+            assert_eq!(
+                serde_json::to_value(prepared).unwrap()["network"],
+                "mutinynet"
+            );
+            assert!(crate::sdk_ark::prepare_ark_dns_handoff_at(
+                &request,
+                &resolution,
+                &discovery,
+                key(1),
+                1_700_000_299,
+            )
+            .is_err());
+        }
         assert!(check(&resolution, 501, ArkNetwork::Signet, key(1)).is_err());
         assert!(check(&resolution, 500, ArkNetwork::Mutinynet, key(1)).is_err());
         assert!(check(&resolution, 500, ArkNetwork::Signet, key(3)).is_err());

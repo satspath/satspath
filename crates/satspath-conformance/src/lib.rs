@@ -482,6 +482,45 @@ fn validate_bolt12_conformance(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pinned_onchain_browser_fixture_matches_native_handoff() {
+        use bitcoin::Network;
+        use satspath_core::sdk_handoff::{
+            prepare_signed_profile_handoff_at, HandoffProof, HandoffRail, HandoffRequest,
+        };
+
+        let signed: SignedPaymentProfile =
+            serde_json::from_str(include_str!("../vectors/sdk-signed-onchain.json")).unwrap();
+        let request = HandoffRequest {
+            alias: signed.profile.alias.clone(),
+            amount_sats: 1,
+            network: Network::Regtest,
+            rail: HandoffRail::Onchain,
+        };
+        let key = &signed.profile.identity_pubkey;
+        let handoff =
+            prepare_signed_profile_handoff_at(&request, &signed, key, 1_700_000_000).unwrap();
+        let PaymentMethod::Onchain {
+            address: Some(address),
+            ..
+        } = &signed.profile.methods[0]
+        else {
+            panic!("expected the fixture's on-chain address");
+        };
+        assert_eq!(
+            handoff.payment_uri,
+            format!("bitcoin:{address}?amount=0.00000001")
+        );
+        assert_eq!(
+            handoff.proof,
+            HandoffProof::SignedProfile {
+                identity_pubkey: key.clone(),
+                expires_at: None,
+            }
+        );
+    }
+
     #[test]
     fn tracked_vectors_are_complete() {
         let suite: VectorSuite = serde_json::from_str(include_str!("../vectors/v1.json")).unwrap();

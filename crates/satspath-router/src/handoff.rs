@@ -13,7 +13,7 @@ use crate::lightning::validate_parsed_bolt11_invoice;
 
 /// Format an exact on-chain amount without floating-point rounding.
 pub fn fmt_btc(sats: u64) -> String {
-    format!("{}.{:08}", sats / 100_000_000, sats % 100_000_000)
+    satspath_handoff::format_btc_amount(sats)
 }
 
 const MAX_PAYLOAD_BYTES: usize = 4_096;

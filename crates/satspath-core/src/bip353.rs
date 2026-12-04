@@ -59,17 +59,20 @@ pub struct Bip353Resolution {
 }
 
 impl Bip353Resolution {
+    /// End of the resolver's freshness window in Unix seconds.
+    pub fn expires_at(&self) -> Option<i64> {
+        self.ttl_seconds
+            .and_then(|ttl| self.resolved_at.checked_add(i64::from(ttl)))
+    }
+
     /// Require DNSSEC evidence usable at the caller's comparison time.
     pub fn require_fresh_dnssec_at(&self, now: i64) -> Result<()> {
         if !self.dnssec_validated {
             return Err(SatsPathError::Bip353Unauthenticated);
         }
-        let expires_at = self
-            .ttl_seconds
-            .and_then(|ttl| self.resolved_at.checked_add(i64::from(ttl)));
         if self.resolved_at < 0
             || now < self.resolved_at
-            || expires_at.is_none_or(|expires_at| now >= expires_at)
+            || self.expires_at().is_none_or(|expires_at| now >= expires_at)
         {
             return Err(SatsPathError::Bip353(
                 "DNSSEC resolution is expired or has no valid freshness window".into(),
