@@ -76,3 +76,23 @@ mismatched amount. Payable browser quotes remain gated.
 [Roadmap H8 / #208](https://github.com/satspath/satspath/issues/208) tracks the
 payable rollout gates and further network coverage. Host wallet
 approval, execution and external wallet evidence have their own rollout steps.
+
+## DNSSEC offer to a test-network invoice
+
+The CLI can resolve a BIP-353 alias and request an amount-bound invoice from
+the configured HTTPS gateway. Use the independently configured proxy for
+the requested test network.
+
+```sh
+satspath dns bolt12-handoff receiver@example.com --amount-sats 2500 --network regtest
+```
+
+Set `SATSPATH_BOLT12_PROXY` to the gateway base URL. The CLI verifies DNSSEC,
+the offer, the exact invoice amount and chain, and the commitment to the
+offered terms. Its JSON output contains the invoice and the earliest expiry of
+the DNS proof, offer, and invoice. The SDK exposes the same flow through
+`satspath_sdk::bolt12_dns_handoff`.
+
+The regression fixture records an invoice requested between two Core
+Lightning peers on regtest. The tests cover a different offer from the same
+receiver, the wrong amount and chain, and the DNS TTL boundary.

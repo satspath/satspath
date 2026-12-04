@@ -1485,6 +1485,31 @@ fn invoice_wire_network(hrp: &str, records: &[TlvRecord]) -> Result<BitcoinNetwo
     anyhow::bail!("unsupported invoice chain")
 }
 
+/// Check a standard invoice's exact selected chain, offer, and payment amount.
+pub fn validate_standard_bolt12_handoff_at(
+    invoice: &Bolt12Invoice,
+    offer: &Bolt12Offer,
+    amount_msats: u64,
+    network: BitcoinNetwork,
+    now: u64,
+) -> Result<()> {
+    let (hrp, wire) = decode_bolt12_bech32(&invoice.invoice)?;
+    let records = decode_tlv_stream(&wire)?;
+    anyhow::ensure!(
+        standard_invoice(&records),
+        "standard BOLT12 invoice required"
+    );
+    anyhow::ensure!(
+        invoice_wire_network(&hrp, &records)? == network,
+        "invoice chain does not match requested network"
+    );
+    anyhow::ensure!(
+        invoice.created_at <= now,
+        "invoice was created in the future"
+    );
+    validate_bolt12_invoice_against_offer_at(invoice, offer, amount_msats, now)
+}
+
 fn retain_usable_invoice_paths(
     paths: Vec<BlindedPath>,
     mut payinfo: &[u8],
