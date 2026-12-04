@@ -136,7 +136,10 @@ async fn discover_ark(
     origin: &str,
     network: ArkNetwork,
 ) -> Result<(ArkAspDiscovery, PublicKey)> {
-    ensure!(network != ArkNetwork::Bitcoin, "direct Ark handoffs require a test network");
+    ensure!(
+        network != ArkNetwork::Bitcoin,
+        "direct Ark handoffs require a test network"
+    );
     ensure!(
         request.sender.ark_server.as_deref() == Some(origin),
         "sender and receiver use different ASP origins"
@@ -249,83 +252,6 @@ async fn prepare_dns_handoffs(
     Ok(bundle)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use bitcoin::secp256k1::{Secp256k1, SecretKey};
-    use bitcoin::{Address, CompressedPublicKey};
-    use satspath_core::{
-        crypto::sign_profile,
-        ownership::{build_signature_attestation, ProofType},
-        PaymentProfile,
-    };
-
-    #[tokio::test]
-    async fn pinned_profile_prepares_only_current_owned_matching_handoffs() {
-        let secp = Secp256k1::new();
-        let owner = SecretKey::from_slice(&[7; 32]).unwrap();
-        let identity = SecretKey::from_slice(&[8; 32]).unwrap();
-        let pin = PublicKey::from_secret_key(&secp, &identity).to_string();
-        let wrong_pin = PublicKey::from_secret_key(&secp, &owner).to_string();
-        let address = Address::p2wpkh(
-            &CompressedPublicKey(PublicKey::from_secret_key(&secp, &owner)),
-            Network::Regtest,
-        )
-        .to_string();
-        let mut profile: PaymentProfile = serde_json::from_value(serde_json::json!({
-            "alias": "alice@example.com",
-            "identity_pubkey": pin,
-            "updated_at": now() - 5,
-            "methods": [{
-                "type": "Onchain", "label": "Regtest", "network": "Regtest", "address": address
-            }],
-        }))
-        .unwrap();
-        let expiry = now() + 3600;
-        profile.method_verifications.push(
-            build_signature_attestation(
-                &profile.methods[0],
-                &pin,
-                ProofType::OnchainAddressSignature,
-                &owner,
-                now() as i64 - 5,
-                Some(expiry as i64),
-            )
-            .unwrap(),
-        );
-        let signed = sign_profile(profile, &identity).unwrap();
-        let sender = SenderCapabilities {
-            has_onchain: true,
-            ..Default::default()
-        };
-        let mut request = AliasHandoffRequest {
-            recipient: "alice@example.com",
-            network: "regtest",
-            amount_sats: 1_000,
-            sender: &sender,
-            sender_ark_operator: None,
-        };
-        assert!(prepare_profile_handoffs(&request, &signed, &wrong_pin)
-            .await
-            .is_err());
-        let result = prepare_profile_handoffs(&request, &signed, &pin)
-            .await
-            .unwrap();
-        assert_eq!(result.candidates.len(), 1);
-        assert_eq!(result.candidates[0].expires_at, Some(expiry));
-        assert!(
-            matches!(&result.candidates[0].handoff, QuoteResponse::Ok { qr, .. }
-            if qr == &format!("bitcoin:{address}?amount=0.00001000"))
-        );
-        request.network = "bitcoin";
-        let wrong_network = prepare_profile_handoffs(&request, &signed, &pin)
-            .await
-            .unwrap();
-        assert!(wrong_network.candidates.is_empty());
-        assert_eq!(wrong_network.rejected.len(), 1);
-    }
-}
-
 /// Resolve once and prepare each compatible handoff for a pinned signed profile.
 pub async fn resolve_profile_handoffs(
     resolver: &(impl ProfileResolver + ?Sized),
@@ -433,4 +359,81 @@ async fn prepare_profile_handoffs(
         );
     }
     Ok(bundle)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bitcoin::secp256k1::{Secp256k1, SecretKey};
+    use bitcoin::{Address, CompressedPublicKey};
+    use satspath_core::{
+        crypto::sign_profile,
+        ownership::{build_signature_attestation, ProofType},
+        PaymentProfile,
+    };
+
+    #[tokio::test]
+    async fn pinned_profile_prepares_only_current_owned_matching_handoffs() {
+        let secp = Secp256k1::new();
+        let owner = SecretKey::from_slice(&[7; 32]).unwrap();
+        let identity = SecretKey::from_slice(&[8; 32]).unwrap();
+        let pin = PublicKey::from_secret_key(&secp, &identity).to_string();
+        let wrong_pin = PublicKey::from_secret_key(&secp, &owner).to_string();
+        let address = Address::p2wpkh(
+            &CompressedPublicKey(PublicKey::from_secret_key(&secp, &owner)),
+            Network::Regtest,
+        )
+        .to_string();
+        let mut profile: PaymentProfile = serde_json::from_value(serde_json::json!({
+            "alias": "alice@example.com",
+            "identity_pubkey": pin,
+            "updated_at": now() - 5,
+            "methods": [{
+                "type": "Onchain", "label": "Regtest", "network": "Regtest", "address": address
+            }],
+        }))
+        .unwrap();
+        let expiry = now() + 3600;
+        profile.method_verifications.push(
+            build_signature_attestation(
+                &profile.methods[0],
+                &pin,
+                ProofType::OnchainAddressSignature,
+                &owner,
+                now() as i64 - 5,
+                Some(expiry as i64),
+            )
+            .unwrap(),
+        );
+        let signed = sign_profile(profile, &identity).unwrap();
+        let sender = SenderCapabilities {
+            has_onchain: true,
+            ..Default::default()
+        };
+        let mut request = AliasHandoffRequest {
+            recipient: "alice@example.com",
+            network: "regtest",
+            amount_sats: 1_000,
+            sender: &sender,
+            sender_ark_operator: None,
+        };
+        assert!(prepare_profile_handoffs(&request, &signed, &wrong_pin)
+            .await
+            .is_err());
+        let result = prepare_profile_handoffs(&request, &signed, &pin)
+            .await
+            .unwrap();
+        assert_eq!(result.candidates.len(), 1);
+        assert_eq!(result.candidates[0].expires_at, Some(expiry));
+        assert!(
+            matches!(&result.candidates[0].handoff, QuoteResponse::Ok { qr, .. }
+            if qr == &format!("bitcoin:{address}?amount=0.00001000"))
+        );
+        request.network = "bitcoin";
+        let wrong_network = prepare_profile_handoffs(&request, &signed, &pin)
+            .await
+            .unwrap();
+        assert!(wrong_network.candidates.is_empty());
+        assert_eq!(wrong_network.rejected.len(), 1);
+    }
 }
