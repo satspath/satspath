@@ -64,6 +64,13 @@ const html = `<!doctype html><meta charset="utf-8"><script type="module">
       "browser quote must distinguish profile signature from identifier verification");
     check(externalLookups === 0, "local registry caused an HTTPS profile lookup");
 
+    await chain.prepare_profile_handoff_async({
+      alias, amount_sats: 1, network: "bitcoin", rail: "onchain",
+    }, profile.identity_pubkey).then(
+      () => { throw new Error("typed profile handoff accepted a method without ownership proof"); },
+      error => check(error?.code === "HandoffRejected", "typed profile must reject missing ownership"),
+    );
+
     const resolvedQuote = await quote(alias, 1);
     check(resolvedQuote.status === "ok" && resolvedQuote.qr === local.qr,
       "HTTPS quote did not match the local quote");

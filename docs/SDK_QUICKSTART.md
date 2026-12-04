@@ -254,9 +254,10 @@ An amountless receive pointer is not an approved amount-bound payment.
 The generated `.d.ts` and actual Rust signatures are authoritative for the
 checkout. Run `node --test docs/tests/*.test.mjs` for documentation checks; this
 does not compile WASM or certify a TypeScript application against generated types.
-# DNSSEC handoffs from Rust and WASM
 
-The Rust API `satspath_core::bip353_handoff::resolve_bip353_handoff` and
+## 6. Typed handoffs from Rust and WASM
+
+The Rust API `satspath_core::sdk_handoff::resolve_bip353_handoff` and
 the browser's `Bip353Resolver.prepare_handoff_async` share amount, network
 and freshness checks. Both return the payment URI and the DNSSEC proof's
 expiry in Unix seconds. The browser verifies DNSSEC via its existing DoH
@@ -266,15 +267,31 @@ Run the [native Rust example](../crates/satspath-core/examples/dns_handoff.rs)
 with a public signet alias that accepts the example's amount.
 
 ```typescript
-import init, { Bip353Resolver, type Bip353Handoff } from "/satspath-wasm/satspath_wasm.js";
+import init, { Bip353Resolver, ChainResolver, type PreparedHandoff } from "/satspath-wasm/satspath_wasm.js";
 
 await init();
 const resolver = new Bip353Resolver();
-const handoff: Bip353Handoff = await resolver.prepare_handoff_async({
+const handoff: PreparedHandoff = await resolver.prepare_handoff_async({
   alias: "alice@example.com",
   amount_sats: 21000,
   network: "signet",
   rail: "onchain",
 });
 console.log(handoff.proof.expires_at, handoff.payment_uri);
+
+async function preparePinnedProfile(identityPublicKey: string): Promise<PreparedHandoff> {
+  return new ChainResolver().prepare_profile_handoff_async({
+    alias: "alice@example.com",
+    amount_sats: 21000,
+    network: "signet",
+    rail: "onchain",
+  }, identityPublicKey);
+}
 ```
+
+For a signed profile, call `resolve_signed_profile_handoff` in Rust or
+`ChainResolver.prepare_profile_handoff_async` in the browser using the same
+request shape and the independently verified profile identity public key.
+This route checks the profile signature and the selected on-chain method's
+ownership proof. The result includes the identity key and earliest known
+expiry. Typed profile handoffs currently support standard on-chain addresses.

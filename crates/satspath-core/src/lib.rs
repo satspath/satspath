@@ -1,7 +1,6 @@
 pub mod ark;
 pub mod bip321;
 pub mod bip353;
-pub mod bip353_handoff;
 pub mod bip353_publish;
 pub mod bolt12;
 pub mod codec;
@@ -20,6 +19,7 @@ pub mod profile;
 pub mod recovery;
 pub mod registry;
 pub mod rotation;
+pub mod sdk_handoff;
 pub mod split;
 pub mod transparency;
 pub mod validation;

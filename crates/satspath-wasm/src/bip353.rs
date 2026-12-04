@@ -9,8 +9,9 @@ use dnssec_prover::{
 use js_sys::{Reflect, Uint8Array};
 use satspath_core::{
     bip353::validated_bitcoin_record,
-    bip353_handoff::{prepare_bip353_handoff_at, Bip353HandoffRequest},
-    parse_bip353_name, Bip353Resolution, DnsTxtRecord,
+    parse_bip353_name,
+    sdk_handoff::{prepare_bip353_handoff_at, HandoffRequest, PreparedHandoff},
+    Bip353Resolution, DnsTxtRecord,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -55,28 +56,30 @@ pub struct Bip353Resolver;
 
 #[wasm_bindgen(typescript_custom_section)]
 const BIP353_HANDOFF_TYPES: &str = r#"
-export type Bip353HandoffRail = "onchain" | "silent_payment";
-export type Bip353HandoffNetwork = "bitcoin" | "testnet" | "testnet4" | "signet" | "regtest";
+export type HandoffRail = "onchain" | "silent_payment";
+export type HandoffNetwork = "bitcoin" | "testnet" | "testnet4" | "signet" | "regtest";
 
-export interface Bip353HandoffRequest {
+export interface HandoffRequest {
     alias: string;
     amount_sats: number;
-    network: Bip353HandoffNetwork;
-    rail: Bip353HandoffRail;
+    network: HandoffNetwork;
+    rail: HandoffRail;
 }
 
-export interface Bip353Handoff extends Bip353HandoffRequest {
+export interface PreparedHandoff extends HandoffRequest {
     payment_uri: string;
-    proof: { source: "dnssec"; dns_name: string; expires_at: number };
+    proof:
+        | { source: "dnssec"; dns_name: string; expires_at: number }
+        | { source: "signed_profile"; identity_pubkey: string; expires_at: number | null };
 }
 "#;
 
 #[wasm_bindgen]
 extern "C" {
-    #[wasm_bindgen(typescript_type = "Bip353HandoffRequest")]
-    pub type JsBip353HandoffRequest;
-    #[wasm_bindgen(typescript_type = "Bip353Handoff")]
-    pub type JsBip353Handoff;
+    #[wasm_bindgen(typescript_type = "HandoffRequest")]
+    pub type JsHandoffRequest;
+    #[wasm_bindgen(typescript_type = "PreparedHandoff")]
+    pub type JsPreparedHandoff;
 }
 
 #[wasm_bindgen]
@@ -97,30 +100,41 @@ impl Bip353Resolver {
     /// Resolve the name and return a typed, amount-bound DNSSEC handoff.
     pub async fn prepare_handoff_async(
         &self,
-        request: JsBip353HandoffRequest,
-    ) -> Result<JsBip353Handoff, JsValue> {
-        let json = js_sys::JSON::stringify(request.as_ref())
-            .map_err(|_| bip353_error("InvalidRequest", None))?;
-        let request: Bip353HandoffRequest = serde_json::from_str(
-            &json
-                .as_string()
-                .ok_or_else(|| bip353_error("InvalidRequest", None))?,
-        )
-        .map_err(|error| bip353_error("InvalidRequest", Some(&error.to_string())))?;
-        satspath_core::validation::validate_amount_sats(request.amount_sats)
-            .map_err(|error| bip353_error("InvalidRequest", Some(&error.to_string())))?;
+        request: JsHandoffRequest,
+    ) -> Result<JsPreparedHandoff, JsValue> {
+        let request = decode_handoff_request(&request)?;
         let resolution = resolve(&request.alias)
             .await
             .map_err(|code| bip353_error(&format!("{code:?}"), None))?;
         let handoff =
             prepare_bip353_handoff_at(&request, &resolution, crate::handoff::current_time())
                 .map_err(|error| bip353_error("HandoffRejected", Some(&error.to_string())))?;
-        let output = serde_json::to_string(&handoff).map_err(|error| error.to_string())?;
-        Ok(js_sys::JSON::parse(&output)?.unchecked_into())
+        handoff_to_js(&handoff)
     }
 }
 
-fn bip353_error(code: &str, message: Option<&str>) -> JsValue {
+pub(crate) fn decode_handoff_request(
+    request: &JsHandoffRequest,
+) -> Result<HandoffRequest, JsValue> {
+    let json = js_sys::JSON::stringify(request.as_ref())
+        .map_err(|_| bip353_error("InvalidRequest", None))?;
+    let request: HandoffRequest = serde_json::from_str(
+        &json
+            .as_string()
+            .ok_or_else(|| bip353_error("InvalidRequest", None))?,
+    )
+    .map_err(|error| bip353_error("InvalidRequest", Some(&error.to_string())))?;
+    satspath_core::validation::validate_amount_sats(request.amount_sats)
+        .map_err(|error| bip353_error("InvalidRequest", Some(&error.to_string())))?;
+    Ok(request)
+}
+
+pub(crate) fn handoff_to_js(handoff: &PreparedHandoff) -> Result<JsPreparedHandoff, JsValue> {
+    let output = serde_json::to_string(handoff).map_err(|error| error.to_string())?;
+    Ok(js_sys::JSON::parse(&output)?.unchecked_into())
+}
+
+pub(crate) fn bip353_error(code: &str, message: Option<&str>) -> JsValue {
     let error = js_sys::Object::new();
     let _ = Reflect::set(&error, &"code".into(), &code.into());
     if let Some(message) = message {

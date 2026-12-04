@@ -31,6 +31,29 @@ impl ChainResolver {
         public_signed_json(&profile)
     }
 
+    /// Prepare a typed on-chain handoff from a pinned, ownership-verified profile.
+    #[cfg(feature = "bip353")]
+    pub async fn prepare_profile_handoff_async(
+        &self,
+        request: crate::bip353::JsHandoffRequest,
+        expected_identity_pubkey: &str,
+    ) -> Result<crate::bip353::JsPreparedHandoff, JsValue> {
+        use crate::bip353::{bip353_error, decode_handoff_request, handoff_to_js};
+        let request = decode_handoff_request(&request)?;
+        let profile = self
+            .resolve_profile(&request.alias)
+            .await
+            .map_err(|error| bip353_error("ProfileResolutionFailed", Some(&error)))?;
+        let handoff = satspath_core::sdk_handoff::prepare_signed_profile_handoff_at(
+            &request,
+            &profile,
+            expected_identity_pubkey,
+            crate::handoff::current_time(),
+        )
+        .map_err(|error| bip353_error("HandoffRejected", Some(&error.to_string())))?;
+        handoff_to_js(&handoff)
+    }
+
     #[wasm_bindgen(getter)]
     pub fn local_registry(&self) -> LocalRegistry {
         self.local_registry.clone()
