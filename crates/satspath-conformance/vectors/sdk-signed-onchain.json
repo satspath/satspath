@@ -1,0 +1,37 @@
+{
+  "profile": {
+    "alias": "verified-onchain@example.com",
+    "identity_pubkey": "02989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f",
+    "methods": [
+      {
+        "type": "Onchain",
+        "label": "Regtest",
+        "network": "Regtest",
+        "address": "bcrt1qrnl0x4c644dlzct5a8fej29drft3va5n0t4ett",
+        "pubkey_hint": null,
+        "descriptor_hint": null
+      }
+    ],
+    "updated_at": 1700000000,
+    "method_verifications": [
+      {
+        "method_descriptor": "onchain:regtest:bcrt1qrnl0x4c644dlzct5a8fej29drft3va5n0t4ett",
+        "status": {
+          "status": "Verified",
+          "proof_type": "OnchainAddressSignature",
+          "verified_at": 1700000000,
+          "expires_at": null,
+          "proof": {
+            "proof": "MessageSignature",
+            "message": "SatsPath Ownership Proof v1\nidentity=02989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f\nmethod=onchain:regtest:bcrt1qrnl0x4c644dlzct5a8fej29drft3va5n0t4ett\nissued_at=1700000000",
+            "signature": "21b188b0b6c89e50ae08e8ea40bd5699870d462281a80e70d35e67795a7ff2b9f4e9860d55d27f2d25629cf47a47a4a0b17dc57c6407b7bb176a2a591f72887f",
+            "pubkey": "03f991f944d1e1954a7fc8b9bf62e0d78f015f4c07762d505e20e6c45260a3661b"
+          }
+        }
+      }
+    ],
+    "pqc_required": false,
+    "revoked": false
+  },
+  "signature": "083af4f57c426eb30690871a97f7a8c9d1a9ac4bae81cdf9627086c1339abc001e5dac29e19fc1d4faddfb690b1c7e271beff5983626bf6984e0faa0c8816ba8"
+}

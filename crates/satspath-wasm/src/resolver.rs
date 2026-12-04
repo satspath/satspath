@@ -12,6 +12,31 @@ use web_sys::{
 
 const MAX_PROFILE_BYTES: usize = 50 * 1024;
 
+#[cfg(feature = "signed-profile-handoff")]
+#[wasm_bindgen(typescript_custom_section)]
+const PROFILE_HANDOFF_TYPES: &str = r#"
+export interface ProfileHandoffRequest {
+    alias: string;
+    amount_sats: number;
+    network: "bitcoin" | "testnet" | "signet" | "regtest";
+    rail: "onchain";
+}
+
+export interface ProfileHandoff extends ProfileHandoffRequest {
+    payment_uri: string;
+    proof: { source: "signed_profile"; identity_pubkey: string; expires_at: number | null };
+}
+"#;
+
+#[cfg(feature = "signed-profile-handoff")]
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(typescript_type = "ProfileHandoffRequest")]
+    pub type JsProfileHandoffRequest;
+    #[wasm_bindgen(typescript_type = "ProfileHandoff")]
+    pub type JsProfileHandoff;
+}
+
 #[derive(Default)]
 #[wasm_bindgen]
 pub struct ChainResolver {
@@ -29,6 +54,37 @@ impl ChainResolver {
     pub async fn resolve_alias(&self, alias: &str) -> Result<String, String> {
         let profile = self.resolve_profile(alias).await?;
         public_signed_json(&profile)
+    }
+
+    /// Prepare an on-chain handoff from a signed profile and independent identity pin.
+    #[cfg(feature = "signed-profile-handoff")]
+    pub async fn prepare_profile_handoff_async(
+        &self,
+        request: JsProfileHandoffRequest,
+        identity_pin: &str,
+    ) -> Result<JsProfileHandoff, JsValue> {
+        use crate::bip353::{bip353_error, decode_handoff_request};
+        use satspath_core::sdk_handoff::{prepare_signed_profile_handoff_at, HandoffRail};
+
+        let request = decode_handoff_request(request.as_ref())?;
+        if request.rail != HandoffRail::Onchain {
+            return Err(bip353_error("UnsupportedRail", None));
+        }
+        validation::validate_amount_sats(request.amount_sats)
+            .map_err(|error| bip353_error("InvalidRequest", Some(&error.to_string())))?;
+        let signed = self
+            .resolve_profile(&request.alias)
+            .await
+            .map_err(|error| bip353_error("ProfileResolutionFailed", Some(&error)))?;
+        let handoff = prepare_signed_profile_handoff_at(
+            &request,
+            &signed,
+            identity_pin,
+            crate::handoff::current_time(),
+        )
+        .map_err(|error| bip353_error("HandoffRejected", Some(&error.to_string())))?;
+        let output = serde_json::to_string(&handoff).map_err(|error| error.to_string())?;
+        Ok(js_sys::JSON::parse(&output)?.unchecked_into())
     }
 
     #[wasm_bindgen(getter)]

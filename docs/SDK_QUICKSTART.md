@@ -283,8 +283,14 @@ console.log(handoff.proof.expires_at, handoff.payment_uri);
 On native Rust, `resolve_signed_profile_handoff` accepts the same request shape
 and an independently verified profile identity public key. It checks the profile
 signature and the selected on-chain method's ownership proof. The result
-includes the key and earliest known expiry. The typed browser API supports
-DNSSEC handoffs.
+includes the key and earliest known expiry. The default browser package supports
+typed DNSSEC handoffs. For pinned signed on-chain profiles in the browser,
+build with the optional `signed-profile-handoff` feature and call
+`ChainResolver.prepare_profile_handoff_async(request, identityPin)`.
+
+```sh
+wasm-pack build crates/satspath-wasm --target web --release -- --features signed-profile-handoff
+```
 
 For a Lightning Address in native Rust, set `HandoffRail::Lightning` and call
 `satspath_sdk::sdk_handoff::resolve_lightning_handoff` with a profile resolver,

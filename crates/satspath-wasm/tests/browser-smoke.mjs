@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 
 const packageDir = resolve(process.argv[2] ?? "pkg/satspath-wasm");
 const chromium = process.env.CHROMIUM ?? "google-chrome";
+const signedProfileBuild = process.argv.includes("--signed-profile-handoff");
 const browserHome = await mkdtemp(join(tmpdir(), "satspath-browser-"));
 
 const html = `<!doctype html><meta charset="utf-8"><script type="module">
@@ -70,6 +71,26 @@ const html = `<!doctype html><meta charset="utf-8"><script type="module">
       "browser quote must distinguish profile signature from identifier verification");
     check(externalLookups === 0, "local registry caused an HTTPS profile lookup");
 
+    if (${signedProfileBuild}) {
+      const fixture = await (await fetchLocal("/signed-onchain-fixture")).json();
+      registry.add_profile(JSON.stringify(fixture));
+      const request = {alias: fixture.profile.alias, amount_sats: 1, network: "regtest", rail: "onchain"};
+      const pin = fixture.profile.identity_pubkey;
+      const handoff = await chain.prepare_profile_handoff_async(request, pin);
+      const expected = "bitcoin:" + fixture.profile.methods[0].address + "?amount=0.00000001";
+      check(handoff.payment_uri === expected && handoff.proof.source === "signed_profile" &&
+        handoff.proof.identity_pubkey === pin, "pinned signed profile handoff differs from the fixture");
+      await chain.prepare_profile_handoff_async(request, profile.identity_pubkey).then(
+        () => { throw new Error("signed profile accepted the wrong identity pin"); },
+        error => check(error?.code === "HandoffRejected", "expected a rejected identity pin"),
+      );
+      await chain.prepare_profile_handoff_async({...request, alias, network: "bitcoin"}, profile.identity_pubkey).then(
+        () => { throw new Error("signed profile handoff accepted a method without ownership proof"); },
+        error => check(error?.code === "HandoffRejected", "expected a rejected ownership proof"),
+      );
+      check(externalLookups === 0, "profile handoff made an unexpected HTTPS profile lookup");
+    }
+
     const resolvedQuote = await quote(alias, 1);
     check(resolvedQuote.status === "ok" && resolvedQuote.qr === local.qr,
       "HTTPS quote did not match the local quote");
@@ -103,6 +124,11 @@ const server = createServer(async (request, response) => {
     if (request.url === "/") {
       response.setHeader("Content-Type", "text/html; charset=utf-8");
       response.end(html);
+      return;
+    }
+    if (signedProfileBuild && request.url === "/signed-onchain-fixture") {
+      response.setHeader("Content-Type", "application/json");
+      response.end(await readFile(new URL("../../satspath-conformance/vectors/sdk-signed-onchain.json", import.meta.url)));
       return;
     }
     const file = request.url.slice(1);

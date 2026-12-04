@@ -100,14 +100,7 @@ impl Bip353Resolver {
         &self,
         request: JsBip353HandoffRequest,
     ) -> Result<JsBip353Handoff, JsValue> {
-        let json = js_sys::JSON::stringify(request.as_ref())
-            .map_err(|_| bip353_error("InvalidRequest", None))?;
-        let request: HandoffRequest = serde_json::from_str(
-            &json
-                .as_string()
-                .ok_or_else(|| bip353_error("InvalidRequest", None))?,
-        )
-        .map_err(|error| bip353_error("InvalidRequest", Some(&error.to_string())))?;
+        let request = decode_handoff_request(request.as_ref())?;
         if request.rail == HandoffRail::Lightning {
             return Err(bip353_error("UnsupportedRail", None));
         }
@@ -124,7 +117,18 @@ impl Bip353Resolver {
     }
 }
 
-fn bip353_error(code: &str, message: Option<&str>) -> JsValue {
+pub(crate) fn decode_handoff_request(request: &JsValue) -> Result<HandoffRequest, JsValue> {
+    let json =
+        js_sys::JSON::stringify(request).map_err(|_| bip353_error("InvalidRequest", None))?;
+    serde_json::from_str(
+        &json
+            .as_string()
+            .ok_or_else(|| bip353_error("InvalidRequest", None))?,
+    )
+    .map_err(|error| bip353_error("InvalidRequest", Some(&error.to_string())))
+}
+
+pub(crate) fn bip353_error(code: &str, message: Option<&str>) -> JsValue {
     let error = js_sys::Object::new();
     let _ = Reflect::set(&error, &"code".into(), &code.into());
     if let Some(message) = message {
