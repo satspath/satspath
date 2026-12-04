@@ -254,3 +254,27 @@ An amountless receive pointer is not an approved amount-bound payment.
 The generated `.d.ts` and actual Rust signatures are authoritative for the
 checkout. Run `node --test docs/tests/*.test.mjs` for documentation checks; this
 does not compile WASM or certify a TypeScript application against generated types.
+# DNSSEC handoffs from Rust and WASM
+
+The Rust API `satspath_core::bip353_handoff::resolve_bip353_handoff` and
+the browser's `Bip353Resolver.prepare_handoff_async` share amount, network
+and freshness checks. Both return the payment URI and the DNSSEC proof's
+expiry in Unix seconds. The browser verifies DNSSEC via its existing DoH
+resolver. Choose `onchain` or `silent_payment` for a direct DNS instruction.
+
+Run the [native Rust example](../crates/satspath-core/examples/dns_handoff.rs)
+with a public signet alias that accepts the example's amount.
+
+```typescript
+import init, { Bip353Resolver, type Bip353Handoff } from "/satspath-wasm/satspath_wasm.js";
+
+await init();
+const resolver = new Bip353Resolver();
+const handoff: Bip353Handoff = await resolver.prepare_handoff_async({
+  alias: "alice@example.com",
+  amount_sats: 21000,
+  network: "signet",
+  rail: "onchain",
+});
+console.log(handoff.proof.expires_at, handoff.payment_uri);
+```

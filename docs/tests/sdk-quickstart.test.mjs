@@ -20,7 +20,7 @@ function exampleContaining(text) {
   return matches[0];
 }
 
-const initialization = exampleContaining('await init()')
+const initialization = exampleContaining('mnemonicToSeedSync(')
   .replace(/^import[\s\S]*?;\r?\n/gm, '');
 const initialize = new Function('init', 'bip39', 'derive_identity_keypair_from_seed', 'console',
   `return (async () => {\n${initialization}\n})();`);

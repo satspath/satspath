@@ -167,6 +167,11 @@ pub fn onchain(address: &str, network: Network) -> Result<(), String> {
     Ok(())
 }
 
+/// Format satoshis as an exact, eight-decimal bitcoin amount.
+pub fn format_btc_amount(sats: u64) -> String {
+    format!("{}.{:08}", sats / 100_000_000, sats % 100_000_000)
+}
+
 /// Decode a wallet handoff address and reject legacy encodings shared by
 /// regtest and public test networks.
 pub fn onchain_handoff_address(address: &str, network: Network) -> Result<Address, String> {
