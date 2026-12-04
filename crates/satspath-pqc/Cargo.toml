@@ -2,8 +2,9 @@
 name = "satspath-pqc"
 version = "0.1.0"
 edition = "2021"
+license.workspace = true
+repository.workspace = true
 description = "Post-quantum and hybrid cryptographic primitives for SatsPath"
-publish = false
 
 [dependencies]
 # ML-KEM (Kyber) — NIST FIPS 203 standardized KEM

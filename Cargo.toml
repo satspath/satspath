@@ -3,6 +3,7 @@ members = [
     "crates/satspath-handoff",
     "crates/satspath-core",
     "crates/satspath-router",
+    "crates/satspath-sdk",
     "crates/satspath-cli",
     "crates/satspath-swaps",
     "crates/satspathd",

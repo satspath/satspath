@@ -2,10 +2,12 @@
 name = "satspath-swaps"
 version = "0.1.0"
 edition = "2021"
+license.workspace = true
+repository.workspace = true
 description = "Boltz Exchange swap engine for satspath: Lightning <-> On-chain <-> Ark"
 
 [dependencies]
-satspath-core = { path = "../satspath-core" }
+satspath-core = { path = "../satspath-core", version = "=0.1.0" }
 
 serde = { workspace = true }
 serde_json = { workspace = true }
