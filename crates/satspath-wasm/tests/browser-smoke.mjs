@@ -115,6 +115,7 @@ const server = createServer(async (request, response) => {
   }
 });
 
+let smokeFailed = false;
 try {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -137,7 +138,6 @@ try {
       }),
     ]);
     assert.equal(browserReport, "ok");
-    console.log("Compiled browser WASM resolved and quoted a signed profile through both transports.");
   } finally {
     clearTimeout(timeout);
     if (browser.exitCode === null && browser.signalCode === null && browser.pid) {
@@ -145,8 +145,19 @@ try {
       await closed;
     }
   }
+} catch (error) {
+  smokeFailed = true;
+  throw error;
 } finally {
   server.closeAllConnections();
   server.close();
-  await rm(browserHome, { recursive: true, force: true });
+  try {
+    // Chromium worker processes can still close files after the browser exits.
+    await rm(browserHome, { recursive: true, force: true, maxRetries: 8, retryDelay: 50 });
+  } catch (error) {
+    if (!smokeFailed) throw new Error("Chromium profile cleanup failed", { cause: error });
+    console.error("Chromium profile cleanup also failed", error);
+  }
 }
+
+console.log("Compiled browser WASM resolved and quoted a signed profile through both transports.");
