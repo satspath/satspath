@@ -333,6 +333,15 @@ struct WalletRecoverArgs {
 enum DnsCommand {
     /// Resolve ₿user@domain (or user@domain) via DNSSEC-backed BIP-353.
     Resolve(DnsResolveArgs),
+    /// Prepare an exact-amount handoff from a DNSSEC-verified Silent Payments-only name.
+    SilentHandoff {
+        /// The BIP-353 name to resolve.
+        name: String,
+        #[arg(long)]
+        amount_sats: u64,
+        #[arg(long)]
+        network: bitcoin::Network,
+    },
     /// Check and parse DNSSEC records for a namespace
     Check {
         /// The domain (e.g., example.com) to check the _satspath record for.
@@ -620,6 +629,11 @@ async fn main() -> Result<()> {
                 )
                 .await?
             }
+            DnsCommand::SilentHandoff {
+                name,
+                amount_sats,
+                network,
+            } => commands::cmd_dns_silent_handoff(&name, amount_sats, network).await?,
             DnsCommand::Check { domain } => {
                 println!("Validating DNSSEC delegation for domain: {}", domain);
                 println!("Feature coming soon!");

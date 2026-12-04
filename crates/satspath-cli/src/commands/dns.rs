@@ -7,13 +7,15 @@
 
 use anyhow::Result;
 use bitcoin::Network;
+use satspath_router::handoff::fmt_btc;
 use serde::Serialize;
 
 use super::qr::bitcoin_uri;
 
 use satspath_core::bip321::{parse_bip321, Bip321Instruction};
 use satspath_core::bip353::{
-    resolve_bip353_with, Bip353Resolution, DnssecPolicy, DohTxtResolver, HickoryDnssecTxtResolver,
+    resolve_bip353, resolve_bip353_with, Bip353Resolution, DnssecPolicy, DohTxtResolver,
+    HickoryDnssecTxtResolver,
 };
 
 /// Resolve and print a BIP-353 DNS payment instruction with local DNSSEC validation by default.
@@ -138,6 +140,24 @@ struct OnchainReport<'a> {
     amount_sats: u64,
     network: Network,
     handoff_uri: String,
+}
+
+pub async fn cmd_dns_silent_handoff(name: &str, amount_sats: u64, network: Network) -> Result<()> {
+    satspath_core::validation::validate_amount_sats(amount_sats)?;
+    let resolution = resolve_bip353(name).await?;
+    let address = resolution.silent_payment_address(amount_sats, network)?;
+    let handoff_uri = format!("bitcoin:?sp={address}&amount={}", fmt_btc(amount_sats));
+    println!(
+        "{}",
+        serde_json::json!({
+            "status": "silent_payment_handoff",
+            "resolution": resolution,
+            "amount_sats": amount_sats,
+            "network": network,
+            "handoff_uri": handoff_uri,
+        })
+    );
+    Ok(())
 }
 
 fn onchain_report(
