@@ -18,7 +18,7 @@ server_pid=
 cleanup() {
   local status=$?
   if (( status != 0 )); then
-    tail -n 20 "$work/tunnel.log" 2>/dev/null || true
+    tail -n 45 "$work/tunnel.log" 2>/dev/null || true
     docker logs --tail 20 "$receiver" >&2 || true
   fi
   if [[ -n "$tunnel_pid" ]]; then kill "$tunnel_pid" 2>/dev/null || true; fi
@@ -68,6 +68,13 @@ cargo test -p satspath-router --test public_lightning_handoff -- --ignored --exa
 python3 bin/serve-signet-lightning.py "$origin" "$port" "$receiver" "$work" &
 server_pid=$!
 printf 'Checking the signed profile and live Signet invoice for %s\n' "$SATSPATH_LIVE_LIGHTNING_ALIAS"
-curl --fail --silent --show-error --retry 6 --retry-all-errors --retry-delay 3 --max-time 8 \
-  "$origin/.well-known/satspath/signet-ln" -o /dev/null
+if ! curl --fail --silent --show-error --retry 24 --retry-all-errors --retry-delay 5 \
+  --retry-max-time 125 --connect-timeout 5 --max-time 8 \
+  "$origin/.well-known/satspath/signet-ln" -o /dev/null; then
+  printf 'The public HTTPS profile did not become reachable\n' >&2
+  curl --fail --silent --show-error --max-time 8 --get https://dns.google/resolve \
+    --data-urlencode "name=${origin#https://}" --data-urlencode type=A |
+    jq '{status: .Status, records: ([.Answer[]? | select(.type == 1)] | length)}' || true
+  exit 1
+fi
 cargo test -p satspath-router --test public_lightning_handoff -- --ignored --exact public_lightning_profile_and_invoice
