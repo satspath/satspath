@@ -99,6 +99,8 @@ async fn arkd_discovery_rejects_invalid_wire_data() {
         ("dust", serde_json::json!(-1)),
         ("dust", serde_json::json!(1.5)),
         ("dust", serde_json::json!("invalid")),
+        ("vtxoMinAmount", serde_json::json!(-1)),
+        ("vtxoMaxAmount", serde_json::json!("-2")),
         (
             "fees",
             serde_json::json!({"base_fee_sats": 0, "ppm_rate": 0}),
@@ -125,6 +127,58 @@ async fn arkd_discovery_rejects_invalid_wire_data() {
         assert!(client.get_asp_info().await.is_err(), "{wire}");
         mock.assert_async().await;
     }
+}
+
+#[tokio::test]
+async fn ark_dns_handoffs_enforce_the_vtxo_range_from_live_discovery() {
+    use bech32::ToBase32;
+    use bitcoin::secp256k1::PublicKey;
+    use satspath_core::bip353::{parse_bip353_name, Bip353Resolution};
+
+    let mut wire = arkd_info();
+    wire["vtxoMinAmount"] = serde_json::json!("1000");
+    wire["vtxoMaxAmount"] = serde_json::json!(2000);
+    let mut server = mockito::Server::new_async().await;
+    let mock = server
+        .mock("GET", "/v1/info")
+        .with_status(200)
+        .with_body(wire.to_string())
+        .create_async()
+        .await;
+    let discovery = LiveArkAspClient::new_for_test(server.url(), ArkNetwork::Signet)
+        .get_asp_discovery()
+        .await
+        .unwrap();
+    mock.assert_async().await;
+
+    let operator: PublicKey = ASP_PUBKEY.parse().unwrap();
+    let receiver: PublicKey = RECEIVER_PUBKEY.parse().unwrap();
+    let mut bytes = vec![0];
+    bytes.extend(operator.x_only_public_key().0.serialize());
+    bytes.extend(receiver.x_only_public_key().0.serialize());
+    let address = bech32::encode("tark", bytes.to_base32(), bech32::Variant::Bech32m).unwrap();
+    let resolution = Bip353Resolution {
+        name: parse_bip353_name("rail-test@example.com").unwrap(),
+        bitcoin_uri: format!("bitcoin:?ark={address}"),
+        dnssec_validated: true,
+        ttl_seconds: Some(300),
+        resolved_at: chrono::Utc::now().timestamp(),
+        warnings: vec![],
+    };
+    let accepts = |sats| {
+        crate::ark_receive::ark_handoff_from_bip353(
+            &resolution,
+            sats,
+            ArkNetwork::Signet,
+            operator,
+            &discovery,
+        )
+        .is_ok()
+    };
+    assert_eq!(
+        [accepts(999), accepts(1_000), accepts(2_000), accepts(2_001)],
+        [false, true, true, false]
+    );
 }
 
 #[test]

@@ -349,9 +349,31 @@ struct WalletRecoverArgs {
 enum DnsCommand {
     /// Resolve ₿user@domain (or user@domain) via DNSSEC-backed BIP-353.
     Resolve(DnsResolveArgs),
+    /// Prepare an Ark handoff from DNSSEC and a pinned test-network ASP.
+    ArkHandoff {
+        name: String,
+        #[arg(long)]
+        amount_sats: u64,
+        #[arg(long)]
+        network: String,
+        /// HTTPS origin of the independently configured ASP.
+        #[arg(long)]
+        asp: String,
+        /// Independently obtained compressed ASP operator key.
+        #[arg(long)]
+        asp_key: String,
+    },
     /// Prepare an exact-amount handoff from a DNSSEC-verified Silent Payments-only name.
     SilentHandoff {
         /// The BIP-353 name to resolve.
+        name: String,
+        #[arg(long)]
+        amount_sats: u64,
+        #[arg(long)]
+        network: bitcoin::Network,
+    },
+    /// Resolve a DNSSEC BOLT12 offer and request an exact test-network invoice.
+    Bolt12Handoff {
         name: String,
         #[arg(long)]
         amount_sats: u64,
@@ -660,11 +682,33 @@ async fn main() -> Result<()> {
                 )
                 .await?
             }
+            DnsCommand::ArkHandoff {
+                name,
+                amount_sats,
+                network,
+                asp,
+                asp_key,
+            } => {
+                commands::cmd_dns_ark_handoff(&name, amount_sats, &network, &asp, &asp_key).await?
+            }
             DnsCommand::SilentHandoff {
                 name,
                 amount_sats,
                 network,
             } => commands::cmd_dns_silent_handoff(&name, amount_sats, network).await?,
+            DnsCommand::Bolt12Handoff {
+                name,
+                amount_sats,
+                network,
+            } => {
+                let handoff = satspath_router::bolt12_dns_handoff::resolve_bolt12_dns_handoff(
+                    &name,
+                    amount_sats,
+                    network,
+                )
+                .await?;
+                println!("{}", serde_json::to_string(&handoff)?);
+            }
             DnsCommand::Check { domain } => {
                 println!("Validating DNSSEC delegation for domain: {}", domain);
                 println!("Feature coming soon!");
