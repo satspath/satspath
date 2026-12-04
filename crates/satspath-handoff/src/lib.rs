@@ -167,6 +167,20 @@ pub fn onchain(address: &str, network: Network) -> Result<(), String> {
     Ok(())
 }
 
+/// Decode a wallet handoff address and reject legacy encodings shared by
+/// regtest and public test networks.
+pub fn onchain_handoff_address(address: &str, network: Network) -> Result<Address, String> {
+    let address = Address::from_str(address).map_err(|error| error.to_string())?;
+    if address.is_valid_for_network(Network::Testnet)
+        && address.is_valid_for_network(Network::Regtest)
+    {
+        return Err("ambiguous testnet/regtest legacy address".into());
+    }
+    address
+        .require_network(network)
+        .map_err(|error| error.to_string())
+}
+
 /// Validate BIP-352 version zero, Bech32m, network, and both curve points.
 pub fn silent(address: &str, network: Network) -> Result<(), String> {
     let (hrp, data, variant) = bech32::decode(address).map_err(|e| e.to_string())?;

@@ -21,6 +21,20 @@ pub fn ark_receive_payload(
     network: &str,
     amount_sats: Option<u64>,
 ) -> Result<String> {
+    ark_receive_payload_at(
+        method,
+        network,
+        amount_sats,
+        chrono::Utc::now().timestamp().max(0) as u64,
+    )
+}
+
+pub(crate) fn ark_receive_payload_at(
+    method: &PaymentMethod,
+    network: &str,
+    amount_sats: Option<u64>,
+    now: u64,
+) -> Result<String> {
     let PaymentMethod::Ark {
         server,
         pubkey,
@@ -35,7 +49,8 @@ pub fn ark_receive_payload(
     satspath_core::ark::validate_ark_server_url(server)?;
     satspath_core::validation::validate_compressed_pubkey(pubkey)?;
     if vtxo_pointer.is_some()
-        || expires_at.is_some_and(|expiry| expiry <= chrono::Utc::now().timestamp())
+        || expires_at
+            .is_some_and(|expiry| u64::try_from(expiry).map_or(true, |expiry| expiry <= now))
     {
         bail!("unsupported VTXO pointer or expired Ark method");
     }
