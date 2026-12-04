@@ -2,6 +2,8 @@
 name = "satspath-cli"
 version = "0.1.0"
 edition = "2021"
+license.workspace = true
+repository.workspace = true
 description = "Command-line interface for SatsPath"
 
 [[bin]]
@@ -9,9 +11,9 @@ name = "satspath"
 path = "src/main.rs"
 
 [dependencies]
-satspath-core = { path = "../satspath-core" }
-satspath-router = { path = "../satspath-router" }
-satspath-swaps = { path = "../satspath-swaps" }
+satspath-core = { path = "../satspath-core", version = "=0.1.0" }
+satspath-router = { path = "../satspath-router", version = "=0.1.0" }
+satspath-swaps = { path = "../satspath-swaps", version = "=0.1.0" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 anyhow = { workspace = true }

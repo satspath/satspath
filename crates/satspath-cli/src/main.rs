@@ -109,6 +109,22 @@ enum Command {
         network: String,
     },
 
+    /// Compare fees from the payer for already verified direct handoffs.
+    CompareDirectFees {
+        /// JSON handoff and fee estimates from the sender's trusted payment client.
+        input: std::path::PathBuf,
+        #[arg(long)]
+        recipient: String,
+        #[arg(long)]
+        amount_sats: u64,
+        #[arg(long)]
+        network: String,
+        #[arg(long, default_value = "normal", value_parser = commands::parse_fee_urgency)]
+        urgency: satspath_router::PaymentUrgency,
+        #[arg(long)]
+        max_fee_msats: u64,
+    },
+
     /// Show routing decision with live mempool fees + scannable QR
     Quote {
         alias: String,
@@ -543,6 +559,21 @@ async fn main() -> Result<()> {
             &destination,
             amount_sats,
             &network,
+        )?,
+        Command::CompareDirectFees {
+            input,
+            recipient,
+            amount_sats,
+            network,
+            urgency,
+            max_fee_msats,
+        } => commands::cmd_compare_direct_fees(
+            &input,
+            &recipient,
+            amount_sats,
+            &network,
+            urgency,
+            max_fee_msats,
         )?,
         Command::Quote {
             alias,

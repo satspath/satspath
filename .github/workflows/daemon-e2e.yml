@@ -61,6 +61,8 @@ jobs:
         env:
           SATSPATH_FEE_SOURCES: ""
         run: cargo test -p satspathd
+      - name: Verify receiver-confirmed on-chain and Lightning handoffs
+        run: bash bin/test-regtest-handoffs target/debug/satspath
 
   daemon-regtest-anchor:
     name: Daemon Catena anchor on Bitcoin Core regtest

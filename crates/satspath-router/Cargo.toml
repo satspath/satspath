@@ -2,6 +2,8 @@
 name = "satspath-router"
 version = "0.1.0"
 edition = "2021"
+license.workspace = true
+repository.workspace = true
 description = "Payment route selection engine for SatsPath"
 
 [lib]
@@ -13,8 +15,8 @@ std = ["reqwest", "tokio"]
 wasm = ["satspath-core/wasm", "getrandom/js", "web-sys/Request", "web-sys/Response", "web-sys/Headers", "web-sys/Window", "web-sys/RequestInit", "web-sys/RequestMode"]
 
 [dependencies]
-satspath-core = { path = "../satspath-core" }
-satspath-handoff = { path = "../satspath-handoff" }
+satspath-core = { path = "../satspath-core", version = "=0.1.0" }
+satspath-handoff = { path = "../satspath-handoff", version = "=0.1.0" }
 async-trait = "0.1"
 serde = { workspace = true }
 serde_json = { workspace = true }
