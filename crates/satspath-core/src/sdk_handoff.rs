@@ -4,7 +4,11 @@ use bitcoin::Network;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    bip353::parse_bip353_name, ownership::VerificationStatus, privacy::canonical_identifier,
+    bip353::parse_bip353_name,
+    ownership::{
+        ownership_challenge_message, verify_onchain_signature, ProofType, VerificationStatus,
+    },
+    privacy::canonical_identifier,
     Bip353Resolution, BitcoinNetwork, PaymentMethod, SatsPathError, SignedPaymentProfile,
 };
 
@@ -63,7 +67,8 @@ pub fn prepare_signed_profile_handoff_at(
     expected_identity_pubkey: &str,
     now: i64,
 ) -> Result<PreparedHandoff, HandoffError> {
-    let rejected = |reason: &str| HandoffError::Rejected(SatsPathError::Bip353(reason.into()));
+    let rejected =
+        |reason: &str| HandoffError::Rejected(SatsPathError::InvalidPaymentPointer(reason.into()));
     crate::validation::validate_amount_sats(request.amount_sats)
         .map_err(HandoffError::InvalidRequest)?;
     crate::privacy::validate_ascii_identifier(&request.alias)
@@ -103,12 +108,10 @@ pub fn prepare_signed_profile_handoff_at(
         Network::Regtest => BitcoinNetwork::Regtest,
         _ => return Err(rejected("unsupported signed-profile handoff network")),
     };
-    let states = crate::verify_payment_method_states(profile, now);
-    let (address, state) = profile
+    let (address, method_expiry) = profile
         .methods
         .iter()
-        .zip(states.iter())
-        .find_map(|(method, state)| {
+        .find_map(|method| {
             let PaymentMethod::Onchain {
                 address: Some(address),
                 silent_payment_pubkey: None,
@@ -118,7 +121,33 @@ pub fn prepare_signed_profile_handoff_at(
             else {
                 return None;
             };
-            (*method_network == network && state.verified).then_some((address, state))
+            if *method_network != network {
+                return None;
+            }
+            let descriptor = method.ownership_descriptor();
+            let mut proofs = profile
+                .method_verifications
+                .iter()
+                .filter(|proof| proof.method_descriptor == descriptor);
+            let VerificationStatus::Verified {
+                proof_type: ProofType::OnchainAddressSignature,
+                verified_at,
+                expires_at,
+                proof,
+            } = &proofs.next()?.status
+            else {
+                return None;
+            };
+            if proofs.next().is_some()
+                || *verified_at > now
+                || expires_at.is_some_and(|expiry| now >= expiry)
+            {
+                return None;
+            }
+            let challenge =
+                ownership_challenge_message(&profile.identity_pubkey, &descriptor, *verified_at);
+            verify_onchain_signature(method, &challenge, proof).ok()?;
+            Some((address, *expires_at))
         })
         .ok_or_else(|| {
             rejected(
@@ -127,15 +156,6 @@ pub fn prepare_signed_profile_handoff_at(
         })?;
     let address = satspath_handoff::onchain_handoff_address(address, request.network)
         .map_err(|error| rejected(&error))?;
-    let method_expiry = profile.method_verifications.iter().find_map(|proof| {
-        if proof.method_descriptor != state.descriptor {
-            return None;
-        }
-        match proof.status {
-            VerificationStatus::Verified { expires_at, .. } => expires_at,
-            VerificationStatus::Unverified => None,
-        }
-    });
     Ok(PreparedHandoff {
         alias,
         amount_sats: request.amount_sats,
@@ -324,7 +344,7 @@ mod tests {
             )
             .unwrap(),
         );
-        let signed = sign_profile(profile, &identity).unwrap();
+        let signed = sign_profile(profile.clone(), &identity).unwrap();
         let handoff =
             prepare_signed_profile_handoff_at(&request, &signed, &identity_pubkey, 119).unwrap();
         assert_eq!(
@@ -337,7 +357,21 @@ mod tests {
         assert!(
             prepare_signed_profile_handoff_at(&request, &signed, &identity_pubkey, 120).is_err()
         );
+        assert!(
+            prepare_signed_profile_handoff_at(&request, &signed, &identity_pubkey, 99).is_err()
+        );
         let wrong_pin = PublicKey::from_secret_key(&secp, &owner).to_string();
         assert!(prepare_signed_profile_handoff_at(&request, &signed, &wrong_pin, 119).is_err());
+        profile
+            .method_verifications
+            .push(profile.method_verifications[0].clone());
+        let duplicate_proof = sign_profile(profile, &identity).unwrap();
+        assert!(prepare_signed_profile_handoff_at(
+            &request,
+            &duplicate_proof,
+            &identity_pubkey,
+            119
+        )
+        .is_err());
     }
 }

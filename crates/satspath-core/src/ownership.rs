@@ -554,7 +554,7 @@ fn expect_message_signature(proof: &OwnershipProof) -> Result<(&str, &str, &str)
     }
 }
 
-fn verify_onchain_signature(
+pub(crate) fn verify_onchain_signature(
     method: &PaymentMethod,
     challenge: &str,
     proof: &OwnershipProof,

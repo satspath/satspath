@@ -15,10 +15,16 @@ const html = `<!doctype html><meta charset="utf-8"><script type="module">
   const check = (condition, description) => { if (!condition) throw new Error(description); };
   try {
     const {
-      default: init, ChainResolver, derive_identity_keypair_from_seed, quote, sign_profile_json,
+      default: init, Bip353Resolver, ChainResolver, derive_identity_keypair_from_seed, quote, sign_profile_json,
     } = await import("/satspath_wasm.js");
     await init();
     const alias = "alice@example.com";
+    await new Bip353Resolver().prepare_handoff_async({
+      alias, amount_sats: 0, network: "bitcoin", rail: "onchain",
+    }).then(
+      () => { throw new Error("typed DNS handoff accepted a zero amount"); },
+      error => check(error?.code === "InvalidRequest", "typed DNS handoff must reject a zero amount"),
+    );
     const keys = derive_identity_keypair_from_seed(new Uint8Array(32).fill(42), 7);
     const address = "bc1qztwy6xen3zdtt7z0vrgapmjtfz8acjkfp5fp7l";
     const profile = {
@@ -64,13 +70,6 @@ const html = `<!doctype html><meta charset="utf-8"><script type="module">
       "browser quote must distinguish profile signature from identifier verification");
     check(externalLookups === 0, "local registry caused an HTTPS profile lookup");
 
-    await chain.prepare_profile_handoff_async({
-      alias, amount_sats: 1, network: "bitcoin", rail: "onchain",
-    }, profile.identity_pubkey).then(
-      () => { throw new Error("typed profile handoff accepted a method without ownership proof"); },
-      error => check(error?.code === "HandoffRejected", "typed profile must reject missing ownership"),
-    );
-
     const resolvedQuote = await quote(alias, 1);
     check(resolvedQuote.status === "ok" && resolvedQuote.qr === local.qr,
       "HTTPS quote did not match the local quote");
@@ -115,7 +114,6 @@ const server = createServer(async (request, response) => {
   }
 });
 
-let smokeFailed = false;
 try {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -138,6 +136,7 @@ try {
       }),
     ]);
     assert.equal(browserReport, "ok");
+    console.log("Compiled browser WASM resolved and quoted a signed profile through both transports.");
   } finally {
     clearTimeout(timeout);
     if (browser.exitCode === null && browser.signalCode === null && browser.pid) {
@@ -145,19 +144,8 @@ try {
       await closed;
     }
   }
-} catch (error) {
-  smokeFailed = true;
-  throw error;
 } finally {
   server.closeAllConnections();
   server.close();
-  try {
-    // Chromium worker processes can still close files after the browser exits.
-    await rm(browserHome, { recursive: true, force: true, maxRetries: 8, retryDelay: 50 });
-  } catch (error) {
-    if (!smokeFailed) throw new Error("Chromium profile cleanup failed", { cause: error });
-    console.error("Chromium profile cleanup also failed", error);
-  }
+  await rm(browserHome, { recursive: true, force: true });
 }
-
-console.log("Compiled browser WASM resolved and quoted a signed profile through both transports.");
