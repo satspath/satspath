@@ -1,0 +1,41 @@
+# Public rail acceptance
+
+Configure these repository variables for the scheduled checks and package
+publication. The manual Public Rail Acceptance run also accepts public fixture
+values as workflow inputs.
+
+| Variable | Expected fixture | Required |
+| --- | --- | --- |
+| `SATSPATH_LIVE_ONCHAIN_ALIAS` | Public DNSSEC-authenticated BIP-353 name with a Signet address that accepts 21,000 sats | Yes |
+| `SATSPATH_LIVE_ARK_ALIAS` | Public DNSSEC-authenticated Ark name for Mutinynet that accepts 21,000 sats | Yes |
+| `SATSPATH_LIVE_ARK_OPERATOR_KEY` | Independent compressed public key of the Mutinynet ASP operator | Yes |
+| `SATSPATH_LIVE_LIGHTNING_ALIAS` | Public HTTPS SatsPath profile with a verified Lightning method | With persistent Lightning |
+| `SATSPATH_LIVE_LIGHTNING_ADDRESS` | The profile's Lightning Address with a test-network LNURL endpoint that accepts 2,500 sats | With persistent Lightning |
+| `SATSPATH_LIVE_LIGHTNING_RECEIVER_KEY` | Independently known public key of the testnet Lightning receiver | With persistent Lightning |
+| `SATSPATH_LIVE_LIGHTNING_NETWORK` | BOLT11 network. Defaults to `signet` and also accepts `testnet`. | Optional |
+
+Set `SATSPATH_PUBLIC_SMOKE_ENABLED=true` after the fixtures are published to run
+the same checks nightly. The workflow reports missing variables before building
+the clients. Each rail has a separate check. The Lightning test identifies
+failures during HTTPS discovery, ownership verification, and invoice handling.
+After a rail check fails, the workflow also prints public DS and TXT counts
+for the configured DNS names. The native DNSSEC validation determines whether
+the handoff can proceed.
+The tests prepare handoffs and request a testnet invoice. They require no funds
+or private keys.
+
+When all three persistent Lightning values are empty, public acceptance uses
+an isolated Core Lightning node on Signet. The job serves a freshly signed
+profile, an ownership proof and an LNURL callback through a Cloudflare Quick
+Tunnel. It checks an exact 2,500-sat invoice and closes the tunnel at the end
+of the job. It retries temporary provisioning failures with backoff. A
+partially configured persistent fixture fails the checks.
+
+To test a branch before merging, dispatch the Daemon End-to-End Suite with
+`public_onchain_alias`, `ark_alias` and `ark_operator_key`. To test just the
+disposable Lightning fixture, provide `ephemeral_lightning=true`.
+
+When choosing a new DNS provider, use the manual Daemon End-to-End Suite input
+`probe_dnssec_domains` to check that each authoritative zone has a public,
+authenticated DS record. The strict rail checks also validate the complete
+chain and the BIP-353 TXT record for each configured alias.

@@ -1,0 +1,74 @@
+"""Expose the signed fixture and invoice callback for an isolated Signet node."""
+
+import json
+import secrets
+import subprocess
+import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+
+AMOUNT = 2_500_000
+METADATA = json.dumps([["text/plain", "SatsPath Signet test invoice"]], separators=(",", ":"))
+PROFILE = "/.well-known/satspath/signet-ln"
+PROOF = "/.well-known/satspath/lightning/signet-ln"
+LNURL = "/.well-known/lnurlp/signet-ln"
+CALLBACK = "/lnurl"
+
+
+def run(origin, port, receiver, directory):
+    documents = {
+        PROFILE: ((directory / "profile.json").read_bytes(), "application/json"),
+        PROOF: ((directory / "proof.txt").read_bytes(), "text/plain"),
+    }
+    lightning = ["docker", "exec", receiver, "lightning-cli", "--network=signet"]
+
+    class RequestHandler(BaseHTTPRequestHandler):
+        def respond(self, status, body, content_type="application/json"):
+            if not isinstance(body, bytes):
+                body = json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path in documents:
+                self.respond(200, *documents[self.path])
+            elif self.path == LNURL:
+                self.respond(200, {
+                    "tag": "payRequest",
+                    "callback": origin + CALLBACK,
+                    "minSendable": AMOUNT,
+                    "maxSendable": AMOUNT,
+                    "metadata": METADATA,
+                })
+            elif self.path == f"{CALLBACK}?amount={AMOUNT}":
+                self.invoice()
+            else:
+                self.respond(404, {"status": "ERROR", "reason": "unknown Signet fixture request"})
+
+        def invoice(self):
+            try:
+                result = subprocess.check_output([
+                    *lightning, "-k", "invoice", f"amount_msat={AMOUNT}msat",
+                    f"label=public-signet-{secrets.token_hex(12)}",
+                    f"description={json.dumps(METADATA)}", "deschashonly=true", "expiry=300",
+                ], timeout=10)
+                invoice = json.loads(result)["bolt11"]
+                if not invoice.startswith("lntbs"):
+                    raise ValueError("unexpected Lightning network")
+            except (subprocess.SubprocessError, ValueError, KeyError):
+                self.respond(503, {"status": "ERROR", "reason": "Signet invoice unavailable"})
+                return
+            self.respond(200, {"pr": invoice, "routes": []})
+
+    HTTPServer(("127.0.0.1", port), RequestHandler).serve_forever()
+
+
+if __name__ == "__main__":
+    host, listen_port, container, fixture_dir = sys.argv[1:]
+    run(host, int(listen_port), container, Path(fixture_dir))
