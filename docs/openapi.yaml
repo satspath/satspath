@@ -1401,7 +1401,7 @@ paths:
       summary: Receive payload and QR for own profile
       description: '**Public.** Builds a validated public receive pointer from the local wallet''s configured
         methods. An amount-less Lightning Address or LNURL remains receive-only; amount-bound payloads
-        use a validated on-chain or address-backed Ark Bitcoin URI. Legacy Ark pointers and BOLT12 fail closed. Errors return HTTP 200
+        use a validated on-chain or address-backed Ark Bitcoin URI. BOLT12 is available for amount-less receive requests through a network-checked offer URI. Legacy Ark pointers fail closed. Errors return HTTP 200
         with an `Error` body.'
       operationId: receive
       requestBody:
@@ -3184,7 +3184,13 @@ components:
       - $ref: '#/components/schemas/LightningReceivePointer'
       - $ref: '#/components/schemas/LnurlReceivePointer'
       - $ref: '#/components/schemas/ArkReceivePointer'
-      description: Amount-less pointers are receive-only, not amount-bound payable handoffs. BOLT12 and legacy Ark pointers fail closed.
+      - $ref: '#/components/schemas/Bolt12ReceivePointer'
+      description: Amount-less pointers are receive-only. Legacy Ark pointers fail closed.
+    Bolt12ReceivePointer:
+      type: string
+      maxLength: 4096
+      pattern: '^bitcoin:\?lno=lno(?:t|b|s)?1[023456789acdefghjklmnpqrstuvwxyz]+$'
+      description: Public BOLT12 offer with runtime network, expiry and encoding validation.
     PayablePaymentPayload:
       oneOf:
       - $ref: '#/components/schemas/PayableOnchainPayload'
@@ -5043,7 +5049,7 @@ components:
       properties:
         rail:
           type: string
-          description: '`lightning`, `onchain` or `ark` (case-insensitive). Without a rail, Lightning
+          description: '`lightning`, `onchain`, `ark` or `bolt12` (case-insensitive). Without a rail, Lightning
             is preferred for amount-less requests, on-chain for amount-bound requests. An unsupported
             selected rail returns an error.'
         amount_sats:
@@ -5066,6 +5072,7 @@ components:
           - Lightning
           - Onchain
           - Ark
+          - Bolt12
         payload:
           $ref: '#/components/schemas/ReceivePayload'
         qr_svg:
@@ -5372,6 +5379,9 @@ components:
         updated_at:
           type: integer
           format: int64
+        bolt12_offer:
+          type: string
+          description: Public BOLT12 offer. The daemon checks the offer network and expiry.
         recovery_policy:
           $ref: '#/components/schemas/RecoveryPolicy'
       description: Public wallet state. Absent fields are omitted. Never contains secret keys.
@@ -5445,6 +5455,9 @@ components:
             - onchain
             - silent_payment
             - ark
+        bolt12_offer:
+          type: string
+          description: Public BOLT12 offer. The daemon checks the offer network and expiry.
         recovery_policy:
           $ref: '#/components/schemas/RecoveryPolicy'
       description: All fields optional. `POST /v1/profile/methods` requires at least one.
