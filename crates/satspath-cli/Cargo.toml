@@ -33,5 +33,6 @@ sha2.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+lightning-invoice = { workspace = true }
 tempfile = "3"
 bitcoin = { workspace = true }
