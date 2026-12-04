@@ -1,7 +1,13 @@
 cargo fmt --all -- --check
 # fuzz/ is a separate Cargo workspace; check it explicitly.
 cargo fmt --manifest-path fuzz/Cargo.toml --all -- --check
+# Keep Lightning retrieval, payee/network binding and quote regressions local.
+cargo test -p satspath-router --lib
+cargo test -p satspath-router --test wallet_executor_integration
 # Run daemon authorization, profile and ownership regressions before committing.
+cargo build -p satspath-cli
+cargo test -p satspath-cli
+cargo test -p satspath-core --lib invite_store
 cargo test -p satspathd
 # Validate capability contract, OpenAPI/auth sync, SDK quickstart, and dashboard tests.
 node --test docs/tests/*.test.mjs crates/satspathd/tests/dashboard-auth.test.mjs
