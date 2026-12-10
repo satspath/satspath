@@ -9,7 +9,7 @@ values as workflow inputs.
 | `SATSPATH_LIVE_ONCHAIN_ALIAS` | Public DNSSEC-authenticated BIP-353 name with a Signet address that accepts 21,000 sats | Yes |
 | `SATSPATH_LIVE_ARK_ALIAS` | Public DNSSEC-authenticated Ark name for Mutinynet that accepts 21,000 sats | Yes |
 | `SATSPATH_LIVE_ARK_OPERATOR_KEY` | Independent compressed public key of the Mutinynet ASP operator | Yes |
-| `SATSPATH_LIVE_LIGHTNING_ALIAS` | Public HTTPS SatsPath profile with a verified Lightning method | With persistent Lightning |
+| `SATSPATH_LIVE_LIGHTNING_ALIAS` | Public HTTPS SatsPath profile with a verified Lightning Address method. The matching method leaves `lnurl` and `bolt12` unset. | With persistent Lightning |
 | `SATSPATH_LIVE_LIGHTNING_ADDRESS` | The profile's Lightning Address with a test-network LNURL endpoint that accepts 2,500 sats | With persistent Lightning |
 | `SATSPATH_LIVE_LIGHTNING_RECEIVER_KEY` | Independently known public key of the testnet Lightning receiver | With persistent Lightning |
 | `SATSPATH_LIVE_LIGHTNING_NETWORK` | BOLT11 network. Defaults to `signet` and also accepts `testnet`. | Optional |
@@ -29,7 +29,9 @@ an isolated Core Lightning node on Signet. The job serves a freshly signed
 profile, an ownership proof and an LNURL callback through a Cloudflare Quick
 Tunnel. It checks an exact 2,500-sat invoice and closes the tunnel at the end
 of the job. It retries temporary provisioning failures with backoff. A
-partially configured persistent fixture fails the checks.
+partially configured persistent fixture fails the checks. The fixture server
+binds to loopback and accepts GET requests with the loopback authority or the
+exact public HTTPS tunnel host.
 
 To test a branch before merging, dispatch the Daemon End-to-End Suite with
 `public_onchain_alias`, `ark_alias` and `ark_operator_key`. To test just the

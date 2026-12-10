@@ -78,7 +78,7 @@ async fn public_lightning_profile_and_invoice() -> Result<()> {
         "public Lightning acceptance requires Signet or Testnet"
     );
     let name = satspath_core::bip353::parse_bip353_name(&alias)?;
-    let canonical = format!("{}@{}", name.user, name.domain);
+    let canonical = canonical_identifier(&format!("{}@{}", name.user, name.domain));
     let expected_key = expected_key.parse::<secp256k1::PublicKey>()?;
 
     let profile = HttpResolver::new()

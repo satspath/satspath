@@ -6,6 +6,7 @@ import subprocess
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 
 
 AMOUNT = 2_500_000
@@ -22,8 +23,23 @@ def run(origin, port, receiver, directory):
         PROOF: ((directory / "proof.txt").read_bytes(), "text/plain"),
     }
     lightning = ["docker", "exec", receiver, "lightning-cli", "--network=signet"]
+    allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}", urlsplit(origin).netloc}
 
     class RequestHandler(BaseHTTPRequestHandler):
+        def parse_request(self):
+            if not super().parse_request():
+                return False
+            hosts = self.headers.get_all("Host") or []
+            if len(hosts) != 1 or hosts[0].lower() not in allowed_hosts:
+                self.send_error(400, "unexpected Host for Signet fixture")
+                return False
+            return True
+
+        def reject_method(self):
+            self.send_error(405, "Signet fixture only accepts GET")
+
+        do_HEAD = do_POST = do_PUT = do_PATCH = do_DELETE = do_OPTIONS = reject_method
+
         def respond(self, status, body, content_type="application/json"):
             if not isinstance(body, bytes):
                 body = json.dumps(body).encode()
