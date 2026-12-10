@@ -8,7 +8,10 @@ use dnssec_prover::{
 };
 use js_sys::{Reflect, Uint8Array};
 use satspath_core::{
-    bip353::validated_bitcoin_record, parse_bip353_name, Bip353Resolution, DnsTxtRecord,
+    bip353::validated_bitcoin_record,
+    parse_bip353_name,
+    sdk_handoff::{prepare_bip353_handoff_at, HandoffRail, HandoffRequest},
+    Bip353Resolution, DnsTxtRecord,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -51,6 +54,32 @@ impl From<ProofBuildingError> for Bip353Error {
 #[wasm_bindgen]
 pub struct Bip353Resolver;
 
+#[wasm_bindgen(typescript_custom_section)]
+const BIP353_HANDOFF_TYPES: &str = r#"
+export type Bip353HandoffRail = "onchain" | "silent_payment";
+export type Bip353HandoffNetwork = "bitcoin" | "testnet" | "testnet4" | "signet" | "regtest";
+
+export interface Bip353HandoffRequest {
+    alias: string;
+    amount_sats: number;
+    network: Bip353HandoffNetwork;
+    rail: Bip353HandoffRail;
+}
+
+export interface Bip353Handoff extends Bip353HandoffRequest {
+    payment_uri: string;
+    proof: { source: "dnssec"; dns_name: string; expires_at: number };
+}
+"#;
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(typescript_type = "Bip353HandoffRequest")]
+    pub type JsBip353HandoffRequest;
+    #[wasm_bindgen(typescript_type = "Bip353Handoff")]
+    pub type JsBip353Handoff;
+}
+
 #[wasm_bindgen]
 impl Bip353Resolver {
     #[wasm_bindgen(constructor)]
@@ -60,13 +89,55 @@ impl Bip353Resolver {
 
     /// Return a JSON Bip353Resolution, or reject with an object containing an error code.
     pub async fn resolve_alias_async(&self, alias: &str) -> Result<String, JsValue> {
-        let resolution = resolve(alias).await.map_err(|code| {
-            let error = js_sys::Object::new();
-            let _ = Reflect::set(&error, &"code".into(), &format!("{code:?}").into());
-            error
-        })?;
+        let resolution = resolve(alias)
+            .await
+            .map_err(|code| bip353_error(&format!("{code:?}"), None))?;
         serde_json::to_string(&resolution).map_err(|error| error.to_string().into())
     }
+
+    /// Resolve the name and return a typed, amount-bound DNSSEC handoff.
+    pub async fn prepare_handoff_async(
+        &self,
+        request: JsBip353HandoffRequest,
+    ) -> Result<JsBip353Handoff, JsValue> {
+        let request = decode_handoff_request(request.as_ref())?;
+        if !matches!(
+            request.rail,
+            HandoffRail::Onchain | HandoffRail::SilentPayment
+        ) {
+            return Err(bip353_error("UnsupportedRail", None));
+        }
+        satspath_core::validation::validate_amount_sats(request.amount_sats)
+            .map_err(|error| bip353_error("InvalidRequest", Some(&error.to_string())))?;
+        let resolution = resolve(&request.alias)
+            .await
+            .map_err(|code| bip353_error(&format!("{code:?}"), None))?;
+        let handoff =
+            prepare_bip353_handoff_at(&request, &resolution, crate::handoff::current_time())
+                .map_err(|error| bip353_error("HandoffRejected", Some(&error.to_string())))?;
+        let output = serde_json::to_string(&handoff).map_err(|error| error.to_string())?;
+        Ok(js_sys::JSON::parse(&output)?.unchecked_into())
+    }
+}
+
+pub(crate) fn decode_handoff_request(request: &JsValue) -> Result<HandoffRequest, JsValue> {
+    let json =
+        js_sys::JSON::stringify(request).map_err(|_| bip353_error("InvalidRequest", None))?;
+    serde_json::from_str(
+        &json
+            .as_string()
+            .ok_or_else(|| bip353_error("InvalidRequest", None))?,
+    )
+    .map_err(|error| bip353_error("InvalidRequest", Some(&error.to_string())))
+}
+
+pub(crate) fn bip353_error(code: &str, message: Option<&str>) -> JsValue {
+    let error = js_sys::Object::new();
+    let _ = Reflect::set(&error, &"code".into(), &code.into());
+    if let Some(message) = message {
+        let _ = Reflect::set(&error, &"message".into(), &message.into());
+    }
+    error.into()
 }
 
 async fn resolve(alias: &str) -> Result<Bip353Resolution, Bip353Error> {
@@ -240,10 +311,29 @@ mod tests {
         let valid_from = fixture["valid_from"].as_i64().unwrap();
         let expires = fixture["expires"].as_i64().unwrap();
         let mut proof = hex::decode(fixture["proof_hex"].as_str().unwrap()).unwrap();
-        assert_eq!(
-            checked_instruction(&proof, &name, 3600, valid_from),
-            Ok((fixture["uri"].as_str().unwrap().into(), 3600))
-        );
+        let (bitcoin_uri, ttl) = checked_instruction(&proof, &name, 3600, valid_from).unwrap();
+        assert_eq!(bitcoin_uri, fixture["uri"].as_str().unwrap());
+        assert_eq!(ttl, 3600);
+        let request = HandoffRequest {
+            alias: "matt@mattcorallo.com".into(),
+            amount_sats: 1,
+            network: bitcoin::Network::Bitcoin,
+            rail: satspath_core::sdk_handoff::HandoffRail::Onchain,
+        };
+        let resolution = Bip353Resolution {
+            name: parse_bip353_name(&request.alias).unwrap(),
+            bitcoin_uri,
+            dnssec_validated: true,
+            ttl_seconds: Some(ttl),
+            resolved_at: valid_from,
+            warnings: Vec::new(),
+        };
+        assert!(matches!(
+            prepare_bip353_handoff_at(&request, &resolution, valid_from),
+            Err(satspath_core::sdk_handoff::HandoffError::Rejected(
+                satspath_core::SatsPathError::Bip353(reason)
+            )) if reason == "record contains additional payment instructions"
+        ));
         assert_eq!(
             checked_instruction(&proof, &name, 3600, expires),
             Err(Bip353Error::DnssecBogus)

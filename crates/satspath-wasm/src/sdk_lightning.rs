@@ -1,0 +1,142 @@
+//! Browser transport for the same pinned Lightning handoff verified in Rust.
+
+use satspath_core::sdk_lightning::lightning_handoff_terms_at;
+use serde::{de::DeserializeOwned, Deserialize};
+use wasm_bindgen::prelude::*;
+
+use crate::{
+    bip353::{bip353_error, decode_handoff_request},
+    handoff::current_time,
+    resolver::{fetch_public_response, ChainResolver},
+};
+
+#[wasm_bindgen(typescript_custom_section)]
+const LIGHTNING_TYPES: &str = r#"
+export interface LightningHandoffRequest {
+    alias: string;
+    amount_sats: number;
+    network: "bitcoin" | "testnet" | "signet" | "regtest";
+    rail: "lightning";
+}
+export interface LightningHandoff extends LightningHandoffRequest {
+    payment_uri: string;
+    proof: { source: "signed_profile"; identity_pubkey: string; expires_at: number };
+}
+"#;
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(typescript_type = "LightningHandoffRequest")]
+    pub type JsLightningRequest;
+    #[wasm_bindgen(typescript_type = "LightningHandoff")]
+    pub type JsLightningHandoff;
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Metadata {
+    callback: String,
+    tag: String,
+    min_sendable: u64,
+    max_sendable: u64,
+}
+
+#[derive(Deserialize)]
+struct Invoice {
+    pr: Option<String>,
+    status: Option<String>,
+}
+
+pub(crate) async fn prepare(
+    resolver: &ChainResolver,
+    request: JsLightningRequest,
+    identity_pin: &str,
+    receiver_pin: &str,
+) -> Result<JsLightningHandoff, JsValue> {
+    let request = decode_handoff_request(request.as_ref())?;
+    let resolution = |error: &str| bip353_error("LightningResolutionFailed", Some(error));
+    let signed = resolver
+        .resolve_profile(&request.alias)
+        .await
+        .map_err(|error| resolution(&error))?;
+    let rejected = |error: satspath_core::sdk_handoff::HandoffError| {
+        bip353_error("HandoffRejected", Some(&error.to_string()))
+    };
+    let terms = lightning_handoff_terms_at(
+        &request,
+        &signed,
+        identity_pin,
+        receiver_pin,
+        current_time(),
+    )
+    .map_err(rejected)?;
+    let url =
+        url::Url::parse(terms.ownership_url()).map_err(|error| resolution(&error.to_string()))?;
+    let bytes = fetch_bytes(&url, "Lightning ownership")
+        .await
+        .map_err(|error| resolution(&error))?;
+    let body = std::str::from_utf8(&bytes).map_err(|error| resolution(&error.to_string()))?;
+    let verified = terms
+        .verify_ownership_at(body, current_time())
+        .map_err(rejected)?;
+    let metadata_url = url::Url::parse(
+        &verified
+            .metadata_url()
+            .map_err(|error| resolution(&error.to_string()))?,
+    )
+    .map_err(|error| resolution(&error.to_string()))?;
+    let amount_msats = request.amount_sats * 1_000;
+    let metadata: Metadata = fetch_json(&metadata_url, "LNURL metadata")
+        .await
+        .map_err(|error| resolution(&error))?;
+    if metadata.tag != "payRequest"
+        || !(metadata.min_sendable..=metadata.max_sendable).contains(&amount_msats)
+    {
+        return Err(resolution(
+            "LNURL metadata does not offer the requested amount",
+        ));
+    }
+    let mut callback =
+        url::Url::parse(&metadata.callback).map_err(|error| resolution(&error.to_string()))?;
+    if callback.origin() != metadata_url.origin()
+        || callback.fragment().is_some()
+        || !callback.username().is_empty()
+        || callback.password().is_some()
+        || callback.query_pairs().any(|(key, _)| {
+            key.eq_ignore_ascii_case("amount") || key.eq_ignore_ascii_case("comment")
+        })
+    {
+        return Err(resolution(
+            "browser LNURL callback must use the same HTTPS origin and unambiguous parameters",
+        ));
+    }
+    callback
+        .query_pairs_mut()
+        .append_pair("amount", &amount_msats.to_string());
+    let invoice: Invoice = fetch_json(&callback, "LNURL invoice")
+        .await
+        .map_err(|error| resolution(&error))?;
+    if invoice.status.as_deref() == Some("ERROR") {
+        return Err(resolution("LNURL callback returned an error"));
+    }
+    let payload = invoice
+        .pr
+        .ok_or_else(|| resolution("LNURL callback returned no invoice"))?;
+    let handoff = verified
+        .finish_at(payload, current_time())
+        .map_err(rejected)?;
+    let output = serde_json::to_string(&handoff).map_err(|error| error.to_string())?;
+    Ok(js_sys::JSON::parse(&output)?.unchecked_into())
+}
+
+async fn fetch_json<T: DeserializeOwned>(url: &url::Url, label: &str) -> Result<T, String> {
+    serde_json::from_slice(&fetch_bytes(url, label).await?).map_err(|error| error.to_string())
+}
+
+async fn fetch_bytes(url: &url::Url, label: &str) -> Result<Vec<u8>, String> {
+    let response = fetch_public_response(url, label).await?;
+    if !response.ok() {
+        return Err(format!("{label} returned HTTP {}", response.status()));
+    }
+    crate::browser_fetch::read_limited(&response, 50_000).await
+}

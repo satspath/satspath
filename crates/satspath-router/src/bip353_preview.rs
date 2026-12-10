@@ -21,9 +21,17 @@ pub fn quote_from_bip353_resolution(
     resolution: &Bip353Resolution,
     amount_sats: u64,
 ) -> QuoteResponse {
-    if !resolution.dnssec_validated {
+    quote_from_bip353_resolution_at(resolution, amount_sats, chrono::Utc::now().timestamp())
+}
+
+fn quote_from_bip353_resolution_at(
+    resolution: &Bip353Resolution,
+    amount_sats: u64,
+    now: i64,
+) -> QuoteResponse {
+    if let Err(error) = resolution.require_fresh_dnssec_at(now) {
         return QuoteResponse::NoRoute {
-            reason: "BIP-353 payment instructions require validated DNSSEC".into(),
+            reason: error.to_string(),
         };
     }
     if let Err(e) = validate_amount_sats(amount_sats) {
@@ -168,6 +176,7 @@ mod tests {
     use satspath_core::bip353::{
         resolve_bip353_with, Bip353Name, DnsTxtRecord, DnssecPolicy, MockDnsTxtResolver,
     };
+    const NOW: i64 = 1_700_000_000;
 
     fn resolution(uri: &str, dnssec: bool) -> Bip353Resolution {
         let mut resolver = MockDnsTxtResolver::new();
@@ -197,7 +206,7 @@ mod tests {
                 &resolver,
                 "rodrigo@satspath.dev",
                 policy,
-                1_700_000_000,
+                NOW,
             ))
             .unwrap()
     }
@@ -205,7 +214,7 @@ mod tests {
     #[test]
     fn bip353_bolt12_offer_cannot_be_used_as_payment_qr() {
         let res = resolution("bitcoin:?lno=lno1qoffer", true);
-        let quote = quote_from_bip353_resolution(&res, 1000);
+        let quote = quote_from_bip353_resolution_at(&res, 1000, NOW);
         assert!(matches!(quote, QuoteResponse::NoRoute { .. }));
     }
 
@@ -215,7 +224,7 @@ mod tests {
             "bitcoin:1BoatSLRHtKNngkdXEeobR76b53LETtpyT?amount=0.00001000",
             true,
         );
-        let quote = quote_from_bip353_resolution(&res, 1000);
+        let quote = quote_from_bip353_resolution_at(&res, 1000, NOW);
         match quote {
             QuoteResponse::Ok {
                 selected_method,
@@ -238,8 +247,21 @@ mod tests {
             "bitcoin:1BoatSLRHtKNngkdXEeobR76b53LETtpyT?amount=0.00001000",
             false,
         );
-        let quote = quote_from_bip353_resolution(&res, 1000);
+        let quote = quote_from_bip353_resolution_at(&res, 1000, NOW);
         assert!(matches!(quote, QuoteResponse::NoRoute { .. }));
+    }
+
+    #[test]
+    fn bip353_preview_expires_at_the_dns_ttl_boundary() {
+        let res = resolution("bitcoin:1BoatSLRHtKNngkdXEeobR76b53LETtpyT", true);
+        assert!(matches!(
+            quote_from_bip353_resolution_at(&res, 1000, NOW + 1799),
+            QuoteResponse::Ok { .. }
+        ));
+        assert!(matches!(
+            quote_from_bip353_resolution_at(&res, 1000, NOW + 1800),
+            QuoteResponse::NoRoute { .. }
+        ));
     }
 
     #[test]
@@ -262,13 +284,13 @@ mod tests {
                 },
                 bitcoin_uri: uri.into(),
                 dnssec_validated: true,
-                ttl_seconds: None,
-                resolved_at: 1_700_000_000,
+                ttl_seconds: Some(1800),
+                resolved_at: NOW,
                 warnings: vec![],
             };
             assert!(
                 matches!(
-                    quote_from_bip353_resolution(&res, 1000),
+                    quote_from_bip353_resolution_at(&res, 1000, NOW),
                     QuoteResponse::NoRoute { .. }
                 ),
                 "accepted unsafe URI: {uri}"
@@ -284,7 +306,7 @@ mod tests {
             "bitcoin:1BoatSLRHtKNngkdXEeobR76b53LETtpyT?amount=0.00001&lno=lno1qoffer",
         ] {
             let res = resolution(uri, true);
-            match quote_from_bip353_resolution(&res, 1000) {
+            match quote_from_bip353_resolution_at(&res, 1000, NOW) {
                 QuoteResponse::Ok { qr, .. } => assert_eq!(
                     qr,
                     "bitcoin:1BoatSLRHtKNngkdXEeobR76b53LETtpyT?amount=0.00001000"

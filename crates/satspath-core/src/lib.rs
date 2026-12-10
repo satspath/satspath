@@ -19,6 +19,8 @@ pub mod profile;
 pub mod recovery;
 pub mod registry;
 pub mod rotation;
+pub mod sdk_handoff;
+pub mod sdk_lightning;
 pub mod split;
 pub mod transparency;
 pub mod validation;

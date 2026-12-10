@@ -12,6 +12,31 @@ use web_sys::{
 
 const MAX_PROFILE_BYTES: usize = 50 * 1024;
 
+#[cfg(feature = "signed-profile-handoff")]
+#[wasm_bindgen(typescript_custom_section)]
+const PROFILE_HANDOFF_TYPES: &str = r#"
+export interface ProfileHandoffRequest {
+    alias: string;
+    amount_sats: number;
+    network: "bitcoin" | "testnet" | "signet" | "regtest";
+    rail: "onchain";
+}
+
+export interface ProfileHandoff extends ProfileHandoffRequest {
+    payment_uri: string;
+    proof: { source: "signed_profile"; identity_pubkey: string; expires_at: number | null };
+}
+"#;
+
+#[cfg(feature = "signed-profile-handoff")]
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(typescript_type = "ProfileHandoffRequest")]
+    pub type JsProfileHandoffRequest;
+    #[wasm_bindgen(typescript_type = "ProfileHandoff")]
+    pub type JsProfileHandoff;
+}
+
 #[derive(Default)]
 #[wasm_bindgen]
 pub struct ChainResolver {
@@ -29,6 +54,48 @@ impl ChainResolver {
     pub async fn resolve_alias(&self, alias: &str) -> Result<String, String> {
         let profile = self.resolve_profile(alias).await?;
         public_signed_json(&profile)
+    }
+
+    /// Prepare an on-chain handoff from a signed profile and independent identity pin.
+    #[cfg(feature = "signed-profile-handoff")]
+    pub async fn prepare_profile_handoff_async(
+        &self,
+        request: JsProfileHandoffRequest,
+        identity_pin: &str,
+    ) -> Result<JsProfileHandoff, JsValue> {
+        use crate::bip353::{bip353_error, decode_handoff_request};
+        use satspath_core::sdk_handoff::{prepare_signed_profile_handoff_at, HandoffRail};
+
+        let request = decode_handoff_request(request.as_ref())?;
+        if request.rail != HandoffRail::Onchain {
+            return Err(bip353_error("UnsupportedRail", None));
+        }
+        validation::validate_amount_sats(request.amount_sats)
+            .map_err(|error| bip353_error("InvalidRequest", Some(&error.to_string())))?;
+        let signed = self
+            .resolve_profile(&request.alias)
+            .await
+            .map_err(|error| bip353_error("ProfileResolutionFailed", Some(&error)))?;
+        let handoff = prepare_signed_profile_handoff_at(
+            &request,
+            &signed,
+            identity_pin,
+            crate::handoff::current_time(),
+        )
+        .map_err(|error| bip353_error("HandoffRejected", Some(&error.to_string())))?;
+        let output = serde_json::to_string(&handoff).map_err(|error| error.to_string())?;
+        Ok(js_sys::JSON::parse(&output)?.unchecked_into())
+    }
+
+    /// Prepare a payable BOLT11 from a pinned Lightning Address profile.
+    #[cfg(feature = "signed-profile-handoff")]
+    pub async fn prepare_lightning_handoff_async(
+        &self,
+        request: crate::sdk_lightning::JsLightningRequest,
+        identity_pin: &str,
+        receiver_pin: &str,
+    ) -> Result<crate::sdk_lightning::JsLightningHandoff, JsValue> {
+        crate::sdk_lightning::prepare(self, request, identity_pin, receiver_pin).await
     }
 
     #[wasm_bindgen(getter)]
@@ -166,7 +233,7 @@ impl HttpsWellKnownResolver {
             .map_err(|_| "invalid profile endpoint")?
             .pop_if_empty()
             .push(name);
-        let mut response = fetch_profile_response(&url).await?;
+        let mut response = fetch_public_response(&url, "profile").await?;
         if response.status() == 404 {
             // Older browser publishers used a .json suffix. Only a definitive
             // missing response may fall back to the previous path.
@@ -174,7 +241,7 @@ impl HttpsWellKnownResolver {
                 .map_err(|_| "invalid profile endpoint")?
                 .pop()
                 .push(&format!("{name}.json"));
-            response = fetch_profile_response(&url).await?;
+            response = fetch_public_response(&url, "profile").await?;
         }
         if !response.ok() {
             return Err(format!(
@@ -191,7 +258,7 @@ impl HttpsWellKnownResolver {
     }
 }
 
-async fn fetch_profile_response(url: &url::Url) -> Result<Response, String> {
+pub(crate) async fn fetch_public_response(url: &url::Url, label: &str) -> Result<Response, String> {
     crate::ssrf::validate_url(url.as_str())?;
 
     let options = RequestInit::new();
@@ -200,13 +267,13 @@ async fn fetch_profile_response(url: &url::Url) -> Result<Response, String> {
     options.set_credentials(RequestCredentials::Omit);
     options.set_signal(Some(&AbortSignal::timeout_with_u32(10_000)));
     let request = Request::new_with_str_and_init(url.as_str(), &options)
-        .map_err(|_| "invalid profile request")?;
+        .map_err(|_| format!("invalid {label} request"))?;
     let window = window().ok_or("browser window required")?;
     JsFuture::from(window.fetch_with_request(&request))
         .await
-        .map_err(|_| "profile request failed")?
+        .map_err(|_| format!("{label} request failed"))?
         .dyn_into()
-        .map_err(|_| "invalid profile response".into())
+        .map_err(|_| format!("invalid {label} response"))
 }
 
 fn public_signed_json(profile: &SignedPaymentProfile) -> Result<String, String> {

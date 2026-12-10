@@ -63,6 +63,9 @@ jobs:
       - run: node crates/satspath-wasm/tests/browser-smoke.mjs pkg/release
         env:
           CHROMIUM: ${{ steps.chrome.outputs.chrome-path }}
+      - run: node crates/satspath-wasm/tests/browser-smoke.mjs pkg/release/signed-profile --signed-profile-handoff
+        env:
+          CHROMIUM: ${{ steps.chrome.outputs.chrome-path }}
       - name: Pack and check release version
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}

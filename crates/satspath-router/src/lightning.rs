@@ -313,18 +313,9 @@ pub async fn fetch_verified_method_invoice(
 
 /// Dedicated proof endpoint, separate from the signed profile published at well-known.
 pub fn lightning_ownership_url(method: &PaymentMethod) -> anyhow::Result<String> {
-    let address =
-        lightning_address(method).ok_or_else(|| anyhow::anyhow!("Lightning Address required"))?;
-    satspath_core::validation::validate_lightning_address(address)?;
-    let (user, domain) = address
-        .trim()
-        .split_once('@')
-        .expect("validated Lightning Address");
-    anyhow::ensure!(!matches!(user, "." | ".."), "invalid Lightning proof path");
-    let domain = domain.to_ascii_lowercase();
-    Ok(format!(
-        "https://{domain}/.well-known/satspath/lightning/{user}"
-    ))
+    Ok(satspath_core::sdk_lightning::lightning_ownership_url(
+        method,
+    )?)
 }
 
 /// The bytes served at the dedicated proof endpoint bind the receiver key to the address.
@@ -333,26 +324,11 @@ pub fn lightning_ownership_body(
     identity_pubkey: &str,
     nonce: &str,
 ) -> anyhow::Result<String> {
-    let PaymentMethod::Lightning {
-        receiver_pubkey: Some(receiver),
-        ..
-    } = method
-    else {
-        anyhow::bail!("Lightning receiver public key required");
-    };
-    satspath_core::validation::validate_compressed_pubkey(receiver)?;
-    let address =
-        lightning_address(method).ok_or_else(|| anyhow::anyhow!("Lightning Address required"))?;
-    satspath_core::validation::validate_lightning_address(address)?;
-    let address = address.trim();
-    anyhow::ensure!(
-        nonce.len() == 32 && nonce.bytes().all(|byte| byte.is_ascii_hexdigit()),
-        "Lightning proof nonce must be 16 bytes in hex"
-    );
-    Ok(format!(
-        "SatsPath Lightning Ownership v1\nidentity={identity_pubkey}\nmethod={}\nlightning_address={address}\nreceiver_pubkey={receiver}\nnonce={nonce}\n",
-        method.ownership_descriptor()
-    ))
+    Ok(satspath_core::sdk_lightning::lightning_ownership_body(
+        method,
+        identity_pubkey,
+        nonce,
+    )?)
 }
 
 pub async fn fetch_lightning_ownership_page(url: String) -> anyhow::Result<String> {
