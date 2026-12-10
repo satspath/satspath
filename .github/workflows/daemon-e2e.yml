@@ -7,6 +7,18 @@ on:
     branches: [main, develop]
   workflow_dispatch:
     inputs:
+      ephemeral_lightning:
+        description: Run only the HTTPS smoke test with a disposable Signet receiver
+        type: boolean
+        default: false
+      public_onchain_alias:
+        description: Run full public acceptance with this Signet on-chain alias and the Ark inputs
+        type: string
+        default: ""
+      probe_dnssec_domains:
+        description: "Optional space-separated authoritative zone names to check for public DNSSEC"
+        type: string
+        default: ""
       run_live_dnssec:
         description: "Run live internet DNSSEC test"
         type: boolean
@@ -24,13 +36,67 @@ on:
         type: string
         default: ""
       ark_operator_key:
-        description: "Independently verified compressed ASP public key for the full handoff"
+        description: "Independently verified compressed ASP public key for discovery or the full handoff"
         type: string
         default: ""
 
 jobs:
+  public-dnssec-delegation:
+    name: Check public DNSSEC delegation
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.probe_dnssec_domains != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: read
+    env:
+      DNSSEC_PROBE_DOMAINS: ${{ inputs.probe_dnssec_domains }}
+    steps:
+      - run: |
+          set -euo pipefail
+          result=0
+          query() {
+            curl --fail --silent --show-error --max-time 8 --get https://dns.google/resolve \
+              --data-urlencode "name=$1" --data-urlencode "type=$2" --data-urlencode do=1
+          }
+          read -r -a domains <<< "$DNSSEC_PROBE_DOMAINS"
+          for domain in "${domains[@]}"; do
+            if [[ ! "$domain" =~ ^[[:alnum:]][[:alnum:].-]*\.[[:alpha:]]{2,}$ ]]; then
+              printf '::error::Invalid DNS zone name\n'
+              result=1
+              continue
+            fi
+            if ! answer=$(query "$domain" DS |
+              jq --arg domain "$domain" '{domain: $domain, status: .Status, authenticated: .AD,
+                ds_records: ([.Answer[]? | select(.type == 43)] | length)}'); then
+              printf '::error::Public DNSSEC lookup failed for %s\n' "$domain"
+              result=1
+              continue
+            fi
+            printf '%s\n' "$answer"
+            if ! jq -e '.status == 0 and .authenticated and .ds_records > 0' <<< "$answer" >/dev/null; then
+              printf '::error::No authenticated public DS for %s\n' "$domain"
+              for record in NS CDS; do
+                query "$domain" "$record" |
+                  jq --arg domain "$domain" --arg record "$record" '
+                    ($record | if . == "NS" then 2 else 59 end) as $type |
+                    {domain: $domain, query: $record, status: .Status,
+                      records: [.Answer[]? | select(.type == $type) | .data]}' || true
+              done
+              if [[ "$domain" =~ ^[[:alnum:]][[:alnum:]-]*\.com$ ]]; then
+                curl --fail --silent --show-error --max-time 8 \
+                  "https://rdap.verisign.com/com/v1/domain/$domain" |
+                  jq '{registrar: [.entities[]? | select(.roles | index("registrar")) |
+                      {handle, name: [.vcardArray[1][]? | select(.[0] == "fn") | .[3]] | first}],
+                      delegation_signed: .secureDNS.delegationSigned}' || true
+              fi
+              result=1
+            fi
+          done
+          exit "$result"
+
   daemon-flow:
     name: Daemon black-box flow
+    if: ${{ !inputs.ephemeral_lightning && !inputs.public_onchain_alias }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -66,6 +132,7 @@ jobs:
 
   daemon-regtest-anchor:
     name: Daemon Catena anchor on Bitcoin Core regtest
+    if: ${{ !inputs.ephemeral_lightning && !inputs.public_onchain_alias }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -154,6 +221,7 @@ jobs:
         with:
           toolchain: stable
       - name: Build the CLI and discovery test
+        if: ${{ inputs.satspath_dns_aliases != '' || inputs.ark_alias != '' }}
         run: |
           set -euo pipefail
           cargo build -p satspath-cli
@@ -192,13 +260,18 @@ jobs:
           exit "$result"
       - name: Verify live ASP discovery on Mutinynet
         if: ${{ !cancelled() }}
+        env:
+          ARK_OPERATOR_KEY: ${{ inputs.ark_operator_key }}
         run: |
           set -euo pipefail
           cargo test -p satspath-router --test public_ark_discovery -- --ignored --nocapture
           curl --fail --silent --show-error --max-time 15 https://mutinynet.arkade.sh/v1/info |
-            jq -e '{network, version} | select(.network == "mutinynet" and (.version | type == "string"))'
+            jq -e --arg pin "$ARK_OPERATOR_KEY" '
+              select(.network == "mutinynet" and (.version | type == "string")) |
+              if $pin != "" and .signerPubkey != $pin then error("Mutinynet signer does not match the independent pin") else . end |
+              {network, version, signerPubkey, unilateralExitDelay}'
       - name: Verify a complete Ark handoff when an alias and pin are provided
-        if: ${{ !cancelled() && (inputs.ark_alias != '' || inputs.ark_operator_key != '') }}
+        if: ${{ !cancelled() && inputs.ark_alias != '' }}
         env:
           ARK_ALIAS: ${{ inputs.ark_alias }}
           ARK_OPERATOR_KEY: ${{ inputs.ark_operator_key }}
@@ -210,3 +283,14 @@ jobs:
             --amount-sats 21000 --network mutinynet \
             --asp https://mutinynet.arkade.sh --asp-key "$ARK_OPERATOR_KEY" |
             jq -e '.status == "ark_handoff" and .amount_sats == 21000 and .resolution.dnssec_validated == true'
+
+  public-acceptance:
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.ephemeral_lightning || inputs.public_onchain_alias != '') }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/public-rail-acceptance.yml
+    with:
+      ephemeral_lightning_only: ${{ inputs.ephemeral_lightning }}
+      onchain_alias: ${{ inputs.public_onchain_alias }}
+      ark_alias: ${{ inputs.ark_alias }}
+      ark_operator_key: ${{ inputs.ark_operator_key }}
