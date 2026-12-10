@@ -1,0 +1,498 @@
+{
+  "source_commit": "778ccea5c80a063826e58f7b69c73e1a0e8caac8",
+  "recorded_at_utc": "2026-12-10T20:32:19+00:00",
+  "scope": "local named Rust regression and integration tests",
+  "summary": {
+    "passed": 36
+  },
+  "cases": [
+    {
+      "family": "BIP-353 / DNSSEC",
+      "case": 1,
+      "package": "satspath-core",
+      "target": "dnssec_integration",
+      "test": "test_embedded_dnssec_zone_chain_valid_tampered_and_unsigned",
+      "expected": "A valid signed chain resolves. A tampered or unsigned chain is rejected.",
+      "status": "passed",
+      "duration_ms": 5,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 0.00s"
+    },
+    {
+      "family": "BIP-353 / DNSSEC",
+      "case": 2,
+      "package": "satspath-core",
+      "target": "dnssec_integration",
+      "test": "signature_validity_window_boundaries",
+      "expected": "Signature inception and expiry are enforced at the boundary.",
+      "status": "passed",
+      "duration_ms": 5,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 0.00s"
+    },
+    {
+      "family": "BIP-353 / DNSSEC",
+      "case": 3,
+      "package": "satspath-core",
+      "target": "dnssec_integration",
+      "test": "missing_authentication_at_every_zone_fails_closed",
+      "expected": "Missing authentication at any delegation blocks resolution.",
+      "status": "passed",
+      "duration_ms": 5,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 0.00s"
+    },
+    {
+      "family": "BIP-353 / DNSSEC",
+      "case": 4,
+      "package": "satspath-core",
+      "target": "dnssec_integration",
+      "test": "untrusted_root_is_rejected",
+      "expected": "A DNS root outside the configured trust anchors is rejected.",
+      "status": "passed",
+      "duration_ms": 4,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 0.00s"
+    },
+    {
+      "family": "BIP-353 / DNSSEC",
+      "case": 5,
+      "package": "satspath-core",
+      "target": "dnssec_integration",
+      "test": "authenticated_but_mismatched_ds_digest_is_rejected",
+      "expected": "An authenticated DS with the wrong digest cannot authorize a child DNSKEY.",
+      "status": "passed",
+      "duration_ms": 5,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 0.00s"
+    },
+    {
+      "family": "BIP-353 / DNSSEC",
+      "case": 6,
+      "package": "satspath-core",
+      "target": "dnssec_integration",
+      "test": "sha384_delegations_preserve_txt_chunks_records_and_ttls",
+      "expected": "SHA-384 delegations validate and preserve TXT payloads and TTLs.",
+      "status": "passed",
+      "duration_ms": 4,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 0.00s"
+    },
+    {
+      "family": "Bitcoin on-chain",
+      "case": 1,
+      "package": "satspath-core",
+      "target": "dnssec_integration",
+      "test": "typed_onchain_handoff_from_signed_signet_alias",
+      "expected": "A signed Signet alias produces the exact URI. Wrong amount, wrong network and expiry are rejected.",
+      "status": "passed",
+      "duration_ms": 16,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 0.01s"
+    },
+    {
+      "family": "Bitcoin on-chain",
+      "case": 2,
+      "package": "satspath-core",
+      "target": "satspath_core",
+      "test": "bip353::tests::direct_onchain_handoff_requires_authenticated_exact_payment_terms",
+      "expected": "An exact one-sat handoff resolves. Unauthenticated or mixed instructions cannot produce a direct handoff.",
+      "status": "passed",
+      "duration_ms": 4,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 252 filtered out; finished in 0.00s"
+    },
+    {
+      "family": "Bitcoin on-chain",
+      "case": 3,
+      "package": "satspath-core",
+      "target": "bip353_handoff_boundaries",
+      "test": "expired_dns_onchain_resolution_must_not_make_a_handoff",
+      "expected": "An expired DNS answer cannot produce an on-chain handoff.",
+      "status": "passed",
+      "duration_ms": 2,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s"
+    },
+    {
+      "family": "Bitcoin on-chain",
+      "case": 4,
+      "package": "satspath-core",
+      "target": "bip353_handoff_boundaries",
+      "test": "direct_regtest_onchain_must_match_the_wallet_handoff_network_policy",
+      "expected": "The DNS resolver and wallet validator agree on the Regtest network policy.",
+      "status": "passed",
+      "duration_ms": 1,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s"
+    },
+    {
+      "family": "Bitcoin on-chain",
+      "case": 5,
+      "package": "satspath-router",
+      "target": "satspath_router",
+      "test": "handoff::tests::rejects_ambiguous_or_malformed_bitcoin_uris",
+      "expected": "Ambiguous amounts and malformed Bitcoin URIs are rejected.",
+      "status": "passed",
+      "duration_ms": 3,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 131 filtered out; finished in 0.00s"
+    },
+    {
+      "family": "Bitcoin on-chain",
+      "case": 6,
+      "package": "satspath-router",
+      "target": "satspath_router",
+      "test": "handoff::tests::segwit_hrps_bind_testnet_and_regtest_but_legacy_does_not",
+      "expected": "SegWit address prefixes separate networks. Ambiguous legacy test addresses are rejected.",
+      "status": "passed",
+      "duration_ms": 4,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 131 filtered out; finished in 0.00s"
+    },
+    {
+      "family": "Lightning / BOLT11",
+      "case": 1,
+      "package": "satspath-router",
+      "target": "satspath_router",
+      "test": "sdk_lightning::tests::lightning_handoff_pins_proof_invoice_and_expiry",
+      "expected": "A pinned signed profile and matching ownership proof produce a bound invoice. Wrong pins and stale or mismatched proofs are rejected.",
+      "status": "passed",
+      "duration_ms": 17,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 131 filtered out; finished in 0.01s"
+    },
+    {
+      "family": "Lightning / BOLT11",
+      "case": 2,
+      "package": "satspath-router",
+      "target": "satspath_router",
+      "test": "handoff::tests::bolt11_requires_valid_signature_payee_network_amount_and_expiry",
+      "expected": "The common wallet handoff checks the invoice signature, receiver key, network, exact amount and expiry.",
+      "status": "passed",
+      "duration_ms": 35,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 131 filtered out; finished in 0.03s"
+    },
+    {
+      "family": "Lightning / BOLT11",
+      "case": 3,
+      "package": "satspath-router",
+      "target": "satspath_router",
+      "test": "lightning::tests::invoice_amount_mismatch_fails",
+      "expected": "A signed invoice for a different amount is rejected.",
+      "status": "passed",
+      "duration_ms": 6,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 131 filtered out; finished in 0.00s"
+    },
+    {
+      "family": "Lightning / BOLT11",
+      "case": 4,
+      "package": "satspath-router",
+      "target": "satspath_router",
+      "test": "lightning::tests::zero_or_missing_amount_fails",
+      "expected": "A zero-amount or amountless invoice cannot satisfy an exact payment request.",
+      "status": "passed",
+      "duration_ms": 14,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 131 filtered out; finished in 0.01s"
+    },
+    {
+      "family": "Lightning / BOLT11",
+      "case": 5,
+      "package": "satspath-router",
+      "target": "satspath_router",
+      "test": "lightning::tests::expired_invoice_fails",
+      "expected": "An expired invoice cannot be used.",
+      "status": "passed",
+      "duration_ms": 25,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 131 filtered out; finished in 0.01s"
+    },
+    {
+      "family": "Lightning / BOLT11",
+      "case": 6,
+      "package": "satspath-router",
+      "target": "satspath_router",
+      "test": "handoff::tests::lnurl_receive_pointers_reject_ambiguous_urls",
+      "expected": "Ambiguous or unsafe LNURL receipt URLs are rejected.",
+      "status": "passed",
+      "duration_ms": 18,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 131 filtered out; finished in 0.01s"
+    },
+    {
+      "family": "BOLT12",
+      "case": 1,
+      "package": "satspath-router",
+      "target": "satspath_router",
+      "test": "bolt12_dns_handoff::tests::dns_handoff_accepts_cln_invoice_only_for_the_exact_offer_amount_chain_and_ttl",
+      "expected": "An archived Core Lightning regtest invoice binds to its offer. Wrong amount, chain, offer and expired DNS are rejected.",
+      "status": "passed",
+      "duration_ms": 61,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 131 filtered out; finished in 0.04s"
+    },
+    {
+      "family": "BOLT12",
+      "case": 2,
+      "package": "satspath-core",
+      "target": "satspath_core",
+      "test": "bolt12::signature_vectors::validates_standard_invoice_and_binds_it_to_the_exact_offer",
+      "expected": "The standard invoice signature and the commitment to the requested offer are validated.",
+      "status": "passed",
+      "duration_ms": 43,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 252 filtered out; finished in 0.03s"
+    },
+    {
+      "family": "BOLT12",
+      "case": 3,
+      "package": "satspath-core",
+      "target": "satspath_core",
+      "test": "bolt12::signature_vectors::validates_core_lightning_regtest_invoice_from_the_proxy",
+      "expected": "An invoice captured from the Core Lightning proxy flow validates on regtest.",
+      "status": "passed",
+      "duration_ms": 15,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 252 filtered out; finished in 0.01s"
+    },
+    {
+      "family": "BOLT12",
+      "case": 4,
+      "package": "satspath-router",
+      "target": "bolt12_integration",
+      "test": "test_cln_ldk_bolt12_offer_parsing_and_blinded_paths",
+      "expected": "CLN and LDK fixtures resolve to parsed offers with usable blinded paths.",
+      "status": "passed",
+      "duration_ms": 2,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.00s"
+    },
+    {
+      "family": "BOLT12",
+      "case": 5,
+      "package": "satspath-router",
+      "target": "bolt12_integration",
+      "test": "test_bolt12_routing_rejects_undecoded_offer",
+      "expected": "An undecodable offer cannot produce a route.",
+      "status": "passed",
+      "duration_ms": 6,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.00s"
+    },
+    {
+      "family": "BOLT12",
+      "case": 6,
+      "package": "satspath-router",
+      "target": "bolt12_integration",
+      "test": "profile_bolt12_expiry_is_enforced_before_route_selection",
+      "expected": "An expired offer from a signed profile cannot be selected.",
+      "status": "passed",
+      "duration_ms": 8,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.01s"
+    },
+    {
+      "family": "Silent Payments / BIP-352",
+      "case": 1,
+      "package": "satspath-core",
+      "target": "dnssec_integration",
+      "test": "silent_payment_only_handoff_from_signed_regtest_alias",
+      "expected": "The signed Silent Payment alias yields the exact receipt address. Mixed rails, wrong network and unverified DNS fail.",
+      "status": "passed",
+      "duration_ms": 15,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 0.01s"
+    },
+    {
+      "family": "Silent Payments / BIP-352",
+      "case": 2,
+      "package": "satspath-core",
+      "target": "bip353_handoff_boundaries",
+      "test": "expired_dns_silent_payment_resolution_must_not_make_a_handoff",
+      "expected": "An expired DNS answer cannot supply a Silent Payment handoff.",
+      "status": "passed",
+      "duration_ms": 4,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s"
+    },
+    {
+      "family": "Silent Payments / BIP-352",
+      "case": 3,
+      "package": "satspath-router",
+      "target": "satspath_router",
+      "test": "handoff::tests::silent_payment_handoff_validates_bip321_uri",
+      "expected": "The BIP-321 sp parameter must match the expected Silent Payment address and amount.",
+      "status": "passed",
+      "duration_ms": 6,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 131 filtered out; finished in 0.00s"
+    },
+    {
+      "family": "Silent Payments / BIP-352",
+      "case": 4,
+      "package": "satspath-router",
+      "target": "silent_payments_integration",
+      "test": "silent_payment_profile_and_wallet_handoff_preserve_network_and_amount",
+      "expected": "Signed profile discovery and the wallet handoff preserve the address, network and exact amount.",
+      "status": "passed",
+      "duration_ms": 9,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 11 filtered out; finished in 0.01s"
+    },
+    {
+      "family": "Silent Payments / BIP-352",
+      "case": 5,
+      "package": "satspath-router",
+      "target": "silent_payments_integration",
+      "test": "network_context_is_enforced_before_generating_outputs",
+      "expected": "Wallet output preparation rejects a network mismatch before deriving outputs.",
+      "status": "passed",
+      "duration_ms": 17,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 11 filtered out; finished in 0.02s"
+    },
+    {
+      "family": "Silent Payments / BIP-352",
+      "case": 6,
+      "package": "satspath-router",
+      "target": "silent_payments_integration",
+      "test": "scanner_skips_invalid_curve_points_and_detects_valid_outputs",
+      "expected": "The scanner skips unusable curve points and detects the matching output.",
+      "status": "passed",
+      "duration_ms": 11,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 11 filtered out; finished in 0.01s"
+    },
+    {
+      "family": "Arkade",
+      "case": 1,
+      "package": "satspath-router",
+      "target": "satspath_router",
+      "test": "ark_receive::tests::official_sdk_vector_decodes_without_reencoding",
+      "expected": "The official Arkade SDK address vector decodes without normalization or re-encoding.",
+      "status": "passed",
+      "duration_ms": 3,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 131 filtered out; finished in 0.00s"
+    },
+    {
+      "family": "Arkade",
+      "case": 2,
+      "package": "satspath-router",
+      "target": "satspath_router",
+      "test": "ark_receive::tests::qr_binds_address_amount_network_and_all_parameters",
+      "expected": "The generated URI binds address, network and amount. Tampered parameters are rejected.",
+      "status": "passed",
+      "duration_ms": 10,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 131 filtered out; finished in 0.01s"
+    },
+    {
+      "family": "Arkade",
+      "case": 3,
+      "package": "satspath-router",
+      "target": "satspath_router",
+      "test": "ark_receive::tests::malformed_and_legacy_addresses_fail_closed",
+      "expected": "Malformed and legacy Ark pointers fail closed.",
+      "status": "passed",
+      "duration_ms": 17,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 131 filtered out; finished in 0.01s"
+    },
+    {
+      "family": "Arkade",
+      "case": 4,
+      "package": "satspath-router",
+      "target": "satspath_router",
+      "test": "ark_receive::tests::discovery_parameters_bind_operator_and_network",
+      "expected": "Operator key and ASP network must match the discovered server and wallet address.",
+      "status": "passed",
+      "duration_ms": 9,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 131 filtered out; finished in 0.01s"
+    },
+    {
+      "family": "Arkade",
+      "case": 5,
+      "package": "satspath-router",
+      "target": "satspath_router",
+      "test": "ark_receive::tests::shared_handoff_checker_enforces_the_same_address_policy",
+      "expected": "The shared handoff checker applies the same Ark address policy as the receive path.",
+      "status": "passed",
+      "duration_ms": 4,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 131 filtered out; finished in 0.00s"
+    },
+    {
+      "family": "Arkade",
+      "case": 6,
+      "package": "satspath-router",
+      "target": "satspath_router",
+      "test": "ark_receive::tests::dnssec_ark_handoff_requires_exact_network_amount_and_independent_asp_pin",
+      "expected": "A valid Ark handoff preserves the exact network and amount. Wrong pin, DNS expiry, unsigned or mixed DNS and invalid amounts are rejected.",
+      "status": "passed",
+      "duration_ms": 8,
+      "result": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 131 filtered out; finished in 0.01s"
+    }
+  ],
+  "fresh_regtest_invoice_checks": [
+    {
+      "rail": "bolt11",
+      "payer": "chelo",
+      "recipient": "truja",
+      "network": "regtest",
+      "amount_sats": 997,
+      "cases": {
+        "exact_invoice": "passed",
+        "wrong_amount": "rejected",
+        "wrong_recipient": "rejected"
+      }
+    },
+    {
+      "rail": "bolt12",
+      "payer": "chelo",
+      "recipient": "truja",
+      "network": "regtest",
+      "amount_sats": 997,
+      "cases": {
+        "exact_invoice": "passed",
+        "wrong_amount": "rejected",
+        "wrong_recipient": "rejected"
+      }
+    },
+    {
+      "rail": "bolt11",
+      "payer": "truja",
+      "recipient": "chelo",
+      "network": "regtest",
+      "amount_sats": 7321,
+      "cases": {
+        "exact_invoice": "passed",
+        "wrong_amount": "rejected",
+        "wrong_recipient": "rejected"
+      }
+    },
+    {
+      "rail": "bolt12",
+      "payer": "truja",
+      "recipient": "chelo",
+      "network": "regtest",
+      "amount_sats": 7321,
+      "cases": {
+        "exact_invoice": "passed",
+        "wrong_amount": "rejected",
+        "wrong_recipient": "rejected"
+      }
+    }
+  ],
+  "fresh_regtest_harness_source": "1d1e368f899007118375357cf3ae82eaeec91965 (same crates, bin and workflows as the tested documentation merge)",
+  "public_acceptance": {
+    "url": "https://github.com/satspath/satspath/actions/runs/48640696192",
+    "source_commit": "778ccea5c80a063826e58f7b69c73e1a0e8caac8",
+    "status": "success",
+    "checks": [
+      {
+        "family": "BIP-353 / DNSSEC",
+        "step": "Check public DNSSEC delegation",
+        "status": "success",
+        "job_url": "https://github.com/satspath/satspath/actions/runs/48640696192/job/149492356864"
+      },
+      {
+        "family": "Bitcoin on-chain",
+        "step": "Authenticate the BIP-353 name and validate a signet on-chain handoff",
+        "status": "success",
+        "job_url": "https://github.com/satspath/satspath/actions/runs/48640696192/job/149492274491"
+      },
+      {
+        "family": "Arkade",
+        "step": "Validate the DNSSEC Ark handoff and operator pin on Mutinynet",
+        "status": "success",
+        "job_url": "https://github.com/satspath/satspath/actions/runs/48640696192/job/149492274491"
+      },
+      {
+        "family": "Lightning / BOLT11",
+        "step": "Verify a freshly issued Signet invoice through public HTTPS",
+        "status": "success",
+        "job_url": "https://github.com/satspath/satspath/actions/runs/48640696192/job/149492273896"
+      }
+    ],
+    "infrastructure_events": [
+      {
+        "rail": "Lightning / BOLT11",
+        "attempt": 1,
+        "stage": "Cloudflare Quick Tunnel provisioning",
+        "http_status": 429,
+        "reason": "Tunnelstore request failed before public profile or invoice validation.",
+        "job_url": "https://github.com/satspath/satspath/actions/runs/48640696192/job/149490049668"
+      }
+    ]
+  }
+}
