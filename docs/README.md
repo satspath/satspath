@@ -146,6 +146,8 @@ currently shipped wire behavior; a specification excerpt is not an executable AP
 
 ## Historical evidence
 
+- [Protocol resolution validation](evidence/2026-12-10-protocol-resolution/README.md) records six
+  cases per resolution family, fresh regtest invoice checks, and public acceptance.
 - [Chelo–Truja bilateral wallet pilot](evidence/2026-12-10-bilateral-wallet-pilot/bilateral-wallet-pilot.pdf) and
   [machine-readable receipts](evidence/2026-12-10-bilateral-wallet-pilot/evidence.json): ten confirmed
   regtest payments, fee selection, and separately recorded Mutinynet Arkade handoffs.
