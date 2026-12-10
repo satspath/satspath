@@ -25,7 +25,7 @@ pub use check_handoff::cmd_check_handoff;
 pub use claim::cmd_claim;
 pub use compare_fees::{cmd_compare_direct_fees, parse_fee_urgency};
 pub use demo::cmd_demo;
-pub use dns::{cmd_dns_resolve, cmd_dns_silent_handoff};
+pub use dns::{cmd_dns_ark_handoff, cmd_dns_resolve, cmd_dns_silent_handoff};
 pub use encode::{cmd_decode, cmd_encode};
 pub use init::cmd_init;
 pub use invite::cmd_invite;

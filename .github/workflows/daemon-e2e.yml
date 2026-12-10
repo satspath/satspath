@@ -11,6 +11,22 @@ on:
         description: "Run live internet DNSSEC test"
         type: boolean
         default: false
+      run_public_handoffs:
+        description: "Check satspath.com DNSSEC and Arkade Mutinynet discovery"
+        type: boolean
+        default: false
+      satspath_dns_aliases:
+        description: "Optional space-separated satspath.com aliases for strict DNSSEC lookup"
+        type: string
+        default: ""
+      ark_alias:
+        description: "Optional DNSSEC-signed Mutinynet Ark alias for the full handoff"
+        type: string
+        default: ""
+      ark_operator_key:
+        description: "Independently verified compressed ASP public key for the full handoff"
+        type: string
+        default: ""
 
 jobs:
   daemon-flow:
@@ -121,3 +137,76 @@ jobs:
           toolchain: stable
       - name: Execute live DNSSEC resolution test
         run: cargo test -p satspathd --test e2e_daemon_flow -- --ignored live_bip353_strict_dnssec_resolution_through_daemon
+
+  public-handoffs:
+    name: Public DNSSEC and Arkade Mutinynet handoffs
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_public_handoffs }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # stable
+        with:
+          toolchain: stable
+      - name: Build the CLI and discovery test
+        run: |
+          set -euo pipefail
+          cargo build -p satspath-cli
+          cargo test -p satspath-router --test public_ark_discovery --no-run
+      - name: Verify public SatsPath DNS resolution
+        if: ${{ inputs.satspath_dns_aliases != '' }}
+        env:
+          SATSPATH_DNS_ALIASES: ${{ inputs.satspath_dns_aliases }}
+        run: |
+          set -euo pipefail
+          query_dns() {
+            curl --fail --silent --show-error --max-time 15 --get https://dns.google/resolve \
+              --data-urlencode "name=$1" --data-urlencode "type=$2" --data-urlencode "do=1"
+          }
+          result=0
+          zone=$(query_dns satspath.com DS |
+            jq '{status: .Status, authenticated: .AD, ds_records: ([.Answer[]? | select(.type == 43)] | length)}')
+          printf '%s\n' "$zone"
+          jq -e '.status == 0 and .authenticated and .ds_records > 0' <<< "$zone" >/dev/null ||
+            result=1
+          read -r -a aliases <<< "$SATSPATH_DNS_ALIASES"
+          for alias in "${aliases[@]}"; do
+            printf '%s\n' "$alias"
+            if [[ "$alias" != ?*@satspath.com ]]; then
+              printf 'Expected an alias at satspath.com\n' >&2
+              result=1
+              continue
+            fi
+            query_dns "${alias%@*}.user._bitcoin-payment.satspath.com" TXT |
+              jq '{status: .Status, authenticated: .AD, txt_records: ([.Answer[]? | select(.type == 16)] | length)}' ||
+              result=1
+            target/debug/satspath dns resolve "$alias" --json |
+              jq -e 'if .dnssec_validated == true then {dnssec_validated, ttl_seconds} else error(.error // "DNSSEC proof missing") end' ||
+              result=1
+          done
+          exit "$result"
+      - name: Verify live ASP discovery on Mutinynet
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          cargo test -p satspath-router --test public_ark_discovery -- --ignored --nocapture
+          curl --fail --silent --show-error --max-time 15 https://mutinynet.arkade.sh/v1/info |
+            jq -e '{network, version} | select(.network == "mutinynet" and (.version | type == "string"))'
+      - name: Verify a complete Ark handoff when an alias and pin are provided
+        if: ${{ !cancelled() && (inputs.ark_alias != '' || inputs.ark_operator_key != '') }}
+        env:
+          ARK_ALIAS: ${{ inputs.ark_alias }}
+          ARK_OPERATOR_KEY: ${{ inputs.ark_operator_key }}
+        run: |
+          set -euo pipefail
+          : "${ARK_ALIAS:?supply the DNSSEC-signed Ark alias}"
+          : "${ARK_OPERATOR_KEY:?supply the independent ASP public key}"
+          target/debug/satspath dns ark-handoff "$ARK_ALIAS" \
+            --amount-sats 21000 --network mutinynet \
+            --asp https://mutinynet.arkade.sh --asp-key "$ARK_OPERATOR_KEY" |
+            jq -e '.status == "ark_handoff" and .amount_sats == 21000 and .resolution.dnssec_validated == true'
