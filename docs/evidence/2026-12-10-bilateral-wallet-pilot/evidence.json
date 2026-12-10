@@ -1,0 +1,412 @@
+{
+  "scope": "isolated test wallets",
+  "recorded_at_el_salvador": "2026-12-10T13:16:50-06:00",
+  "satspath_core_and_router_source_commit": "1d1e368f899007118375357cf3ae82eaeec91965",
+  "network_for_confirmed_payments": "regtest",
+  "channel_funding": {
+    "txid": "c1e54e99452ce5fe0bc3e4e8e28612bdab7d5feb710d21b0aeb831492e4a726c",
+    "outnum": 0
+  },
+  "profiles": [
+    {
+      "profile": {
+        "alias": "chelo@satspath.com",
+        "identity_pubkey": "03dda41ae94538d31e132a54f2ab8f056c8e508ec558923280be9ffc32e91b0398",
+        "methods": [
+          {
+            "type": "Onchain",
+            "label": "Bitcoin Core regtest",
+            "network": "Regtest",
+            "address": "bcrt1qqxg99ftjt5lchg8y5uf9cdqwurk0kjn37u2glz",
+            "pubkey_hint": null,
+            "descriptor_hint": null
+          },
+          {
+            "type": "Lightning",
+            "label": "Core Lightning regtest",
+            "lightning_address": "chelo@satspath.com",
+            "lnurl": null,
+            "bolt12": null,
+            "receiver_pubkey": "03828aa460fb7672900abebf299e3bd5912d6b4391a4ceffd16c2e2a9068e5e141"
+          },
+          {
+            "type": "Onchain",
+            "label": "Silent Payments regtest",
+            "network": "Regtest",
+            "silent_payment_pubkey": "sprt1qqdaudxqyspved5u7992v24vq2lnt87hhvu9fg9fcu2m0s6gxph4nqq5vdnr9mmgc78pu5ey0gy8w5srn83ej227c80csmrefpd4ls5x095u6xyy0",
+            "pubkey_hint": null,
+            "descriptor_hint": null
+          },
+          {
+            "type": "Bolt12",
+            "label": "BOLT12 regtest",
+            "offer": "lno1qgsqvgnwgcg35z6ee2h3yczraddm72xrfua9uve2rlrm9deu7xyfzrc2zefkzarn2pshg6pqwfjkwar9wd6zqcmgv4kx7y8wqw5qzhegl57xyywy40h6x04jlxqrkz7z9eexkymvdujkcnftvdx5uql4q28zpu7xfd67ft0he5vr6jsguvdq2uc35j5hcn5780s0w7s6cvpqxy4ycnkfdmslrelnn7cfed8d05026rr366w0qtqrrug39mt7uzhlqqehpe5nmxp5zxzut087pe9kdqmp9fhga8trs3t3hc4sjxd6hquq8yfk4qtvva8g7l49etck8nt96f34feuyzqlx3jrqdvdgrg68938lg0yt3n677s0guue2rq5ce3mnk930kxessqqr98c8a9pf39lgegz8dr0kyk7d2zp633katwr3xrjcu0x823y2qtwvgj7hfkusxn6waswdju3z9a5cta63693pqwpg4frqldm89yq2h6ljn83m6kgj666rjxjval73dshz4yrguhs5z",
+            "network": "Regtest",
+            "issuer_pubkey": "03828aa460fb7672900abebf299e3bd5912d6b4391a4ceffd16c2e2a9068e5e141"
+          },
+          {
+            "type": "Ark",
+            "label": "Arkade Mutinynet",
+            "server": "https://mutinynet.arkade.sh",
+            "pubkey": "0247aa2be88d0eb8ebcdfe5be252f05dcb4931e325bc0526f4842d59363fc74a21",
+            "vtxo_pointer": null,
+            "proof": null,
+            "expires_at": null,
+            "opaque_uri": "tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf853a2905g6r4ca0xluklz2tc9mj6fx83jt0q9ym6ggt2excluwj3p5m4mdt"
+          }
+        ],
+        "updated_at": 1796930158,
+        "expires_at": 1797016387,
+        "sequence": 2,
+        "method_verifications": [
+          {
+            "method_descriptor": "onchain:regtest:bcrt1qqxg99ftjt5lchg8y5uf9cdqwurk0kjn37u2glz",
+            "status": {
+              "status": "Verified",
+              "proof_type": "OnchainAddressSignature",
+              "verified_at": 1796929987,
+              "expires_at": 1797016387,
+              "proof": {
+                "proof": "MessageSignature",
+                "message": "SatsPath Ownership Proof v1\nidentity=03dda41ae94538d31e132a54f2ab8f056c8e508ec558923280be9ffc32e91b0398\nmethod=onchain:regtest:bcrt1qqxg99ftjt5lchg8y5uf9cdqwurk0kjn37u2glz\nissued_at=1796929987",
+                "signature": "f8d3596ea04d1c897ad85dd9d9ed49898e19f407772cae8eaefe86d121cd5f437012bea379f1dccc4b4c5284823e6b5cb7c026969916a4c7e98eb409a3302d27",
+                "pubkey": "03f08ce71de85c7282a7a3fa4cae1412cd0ed583a5298e6892adb1ca963312c2d4"
+              }
+            }
+          }
+        ],
+        "pqc_required": false,
+        "revoked": false
+      },
+      "signature": "e0ff72a8555adc53f46bfa11af9c7f903c2fd1d5f7d896daa4f333632398859b9c6a5927390c3c7566157f4c8ab785670f0bc4da770d6a3d99db83f8b5736003"
+    },
+    {
+      "profile": {
+        "alias": "truja@satspath.com",
+        "identity_pubkey": "03a37fb8225862789553acab675c9d99487ee490df9bf050dc36cf5d2e835f676b",
+        "methods": [
+          {
+            "type": "Onchain",
+            "label": "Bitcoin Core regtest",
+            "network": "Regtest",
+            "address": "bcrt1q5juehvfxev9re7dv4kqznxxqmqktjjs3tqx090",
+            "pubkey_hint": null,
+            "descriptor_hint": null
+          },
+          {
+            "type": "Lightning",
+            "label": "Core Lightning regtest",
+            "lightning_address": "truja@satspath.com",
+            "lnurl": null,
+            "bolt12": null,
+            "receiver_pubkey": "03a8015f28fd3c6211c4abefa33eb2f9803b0bc22e726b136c6f256c4d2b634d4e"
+          },
+          {
+            "type": "Onchain",
+            "label": "Silent Payments regtest",
+            "network": "Regtest",
+            "silent_payment_pubkey": "sprt1qq0l8lvjjnfj44ylkx8x9uh7gmtqt40sr06rsg8rlqglegnnjq0mfxqaft67k2n7um2ncwzv34grfukwlqawnj4w038940gw88s2jkhm7egaeqqh7",
+            "pubkey_hint": null,
+            "descriptor_hint": null
+          },
+          {
+            "type": "Bolt12",
+            "label": "BOLT12 regtest",
+            "offer": "lno1qgsqvgnwgcg35z6ee2h3yczraddm72xrfua9uve2rlrm9deu7xyfzrc2zefkzarn2pshg6pqwfjkwar9wd6zqarjw44xzy8wqwpg4frqldm89yq2h6ljn83m6kgj666rjxjval73dshz4yrguhs5zq5mcvrh85ws7smp458e4wy4644ddjua5lagygzc7yjq00qrqpw93cpqx6jg240vmnkesd40c5zlq5r3vnwnyure38yqskhtwhwrn8t224txqqelcdc7gxmjnefwvrzp5syfudapxcl78qn9k4s93p2sklfdlarpmr9kqpvv7x6tf7g9w28hzc4ecwa8hrrkqq6jx3z8eva09m8drgrs9lu5729tdf0lppqdc88tjt537yxa5m6qacqr97nkls77gj0u8r6vnzcjzfxykwz7uuegehndtn0k2mtlk4dw2m7mrzuzwqkmc3wnz6237n9vrlet0aj5g93pqw5qzhegl57xyywy40h6x04jlxqrkz7z9eexkymvdujkcnftvdx5u",
+            "network": "Regtest",
+            "issuer_pubkey": "03a8015f28fd3c6211c4abefa33eb2f9803b0bc22e726b136c6f256c4d2b634d4e"
+          },
+          {
+            "type": "Ark",
+            "label": "Arkade Mutinynet",
+            "server": "https://mutinynet.arkade.sh",
+            "pubkey": "02dc23907270016ebdd132e27eb2f998654cd6662ad35fb6ec6a5cb564d96d7879",
+            "vtxo_pointer": null,
+            "proof": null,
+            "expires_at": null,
+            "opaque_uri": "tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf84hprjpe8qqtwhhgn9cn7ktuese2v6enz456lkmkx5h94vnvk67rezmkf5n"
+          }
+        ],
+        "updated_at": 1796930158,
+        "expires_at": 1797016387,
+        "sequence": 2,
+        "method_verifications": [
+          {
+            "method_descriptor": "onchain:regtest:bcrt1q5juehvfxev9re7dv4kqznxxqmqktjjs3tqx090",
+            "status": {
+              "status": "Verified",
+              "proof_type": "OnchainAddressSignature",
+              "verified_at": 1796929987,
+              "expires_at": 1797016387,
+              "proof": {
+                "proof": "MessageSignature",
+                "message": "SatsPath Ownership Proof v1\nidentity=03a37fb8225862789553acab675c9d99487ee490df9bf050dc36cf5d2e835f676b\nmethod=onchain:regtest:bcrt1q5juehvfxev9re7dv4kqznxxqmqktjjs3tqx090\nissued_at=1796929987",
+                "signature": "21142366e2f0226c172a88d4e2e2b090a38fb45ae4e2775175f6f95a5427c318840ef930b63c8080af86b99a9c5f2051df33d6ae95a71937e1fd32c5585191be",
+                "pubkey": "0276a8de725722fc54eb55945edcda20055c7e210c8bb8fd61414676569820a407"
+              }
+            }
+          }
+        ],
+        "pqc_required": false,
+        "revoked": false
+      },
+      "signature": "dbca0967398a25828239c5e7f138bc81047aeb510db9185187cab1f93e682752cd9a38c11e73738fc7c0fbcbcdec8bb598db82026f5a935806889c1c9883253f"
+    }
+  ],
+  "direct_resolution_main": [
+    {
+      "recipient": "chelo@satspath.com",
+      "network": "regtest",
+      "amount_sats": 4500,
+      "candidates": [
+        {
+          "handoff": {
+            "status": "ok",
+            "recipient": {
+              "alias": "chelo@satspath.com",
+              "verified": true,
+              "profile_signature_verified": true,
+              "identifier_verified": true,
+              "identifier_verification": "pinned-profile",
+              "fingerprint": "ef0a2885"
+            },
+            "selected_method": {
+              "type": "Onchain",
+              "label": "Bitcoin Core regtest",
+              "network": "Regtest",
+              "address": "bcrt1qqxg99ftjt5lchg8y5uf9cdqwurk0kjn37u2glz",
+              "pubkey_hint": null,
+              "descriptor_hint": null
+            },
+            "fee_sats": null,
+            "eta": null,
+            "reason": "Alias and direct handoff verified",
+            "qr": "bitcoin:bcrt1qqxg99ftjt5lchg8y5uf9cdqwurk0kjn37u2glz?amount=0.00004500"
+          },
+          "expires_at": 1797016387
+        }
+      ],
+      "rejected": []
+    },
+    {
+      "recipient": "truja@satspath.com",
+      "network": "regtest",
+      "amount_sats": 4500,
+      "candidates": [
+        {
+          "handoff": {
+            "status": "ok",
+            "recipient": {
+              "alias": "truja@satspath.com",
+              "verified": true,
+              "profile_signature_verified": true,
+              "identifier_verified": true,
+              "identifier_verification": "pinned-profile",
+              "fingerprint": "1eb01585"
+            },
+            "selected_method": {
+              "type": "Onchain",
+              "label": "Bitcoin Core regtest",
+              "network": "Regtest",
+              "address": "bcrt1q5juehvfxev9re7dv4kqznxxqmqktjjs3tqx090",
+              "pubkey_hint": null,
+              "descriptor_hint": null
+            },
+            "fee_sats": null,
+            "eta": null,
+            "reason": "Alias and direct handoff verified",
+            "qr": "bitcoin:bcrt1q5juehvfxev9re7dv4kqznxxqmqktjjs3tqx090?amount=0.00004500"
+          },
+          "expires_at": 1797016387
+        }
+      ],
+      "rejected": []
+    }
+  ],
+  "ark_wallets": [
+    {
+      "network": "mutinynet",
+      "address": "tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf853a2905g6r4ca0xluklz2tc9mj6fx83jt0q9ym6ggt2excluwj3p5m4mdt",
+      "operator_key": "03301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127a",
+      "unilateral_exit_delay": 2048
+    },
+    {
+      "network": "mutinynet",
+      "address": "tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf84hprjpe8qqtwhhgn9cn7ktuese2v6enz456lkmkx5h94vnvk67rezmkf5n",
+      "operator_key": "03301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127a",
+      "unilateral_exit_delay": 2048
+    }
+  ],
+  "ark_handoffs": [
+    {
+      "alias": "chelo@satspath.com",
+      "amount_sats": 21000,
+      "live_asp_checked_for_this_wallet": false,
+      "network": "mutinynet",
+      "operator_key": "03301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127a",
+      "payment_uri": "bitcoin:?ark=tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf853a2905g6r4ca0xluklz2tc9mj6fx83jt0q9ym6ggt2excluwj3p5m4mdt&amount=0.00021000",
+      "rail": "ark",
+      "transfer_confirmed": false
+    },
+    {
+      "alias": "truja@satspath.com",
+      "amount_sats": 21000,
+      "live_asp_checked_for_this_wallet": false,
+      "network": "mutinynet",
+      "operator_key": "03301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127a",
+      "payment_uri": "bitcoin:?ark=tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf84hprjpe8qqtwhhgn9cn7ktuese2v6enz456lkmkx5h94vnvk67rezmkf5n&amount=0.00021000",
+      "rail": "ark",
+      "transfer_confirmed": false
+    }
+  ],
+  "payments": [
+    {
+      "txid": "29210764e82b88655f3e24fdc14c5d075dd2d05ce2f573f0353c97b601193a16",
+      "confirmations": 1,
+      "amount_sats": 4500,
+      "fee_sats": 2820,
+      "received": true,
+      "sender": "chelo@satspath.com",
+      "recipient": "truja@satspath.com",
+      "rail": "onchain",
+      "network": "regtest"
+    },
+    {
+      "payment_hash": "9ec992b68d8cc8a81a66de04f48869114ab2a1b0b7330852cad709ec78983e0d",
+      "status": "paid",
+      "amount_sats": 3000,
+      "fee_msats": 0,
+      "wrong_amount_rejected": true,
+      "sender": "chelo@satspath.com",
+      "recipient": "truja@satspath.com",
+      "rail": "bolt11",
+      "network": "regtest"
+    },
+    {
+      "payment_hash": "6080f93da8dc159060aab3dc37b3cb3c08d06922589aaae533758da820489e7c",
+      "status": "paid",
+      "amount_sats": 5500,
+      "fee_msats": 0,
+      "wrong_amount_rejected": true,
+      "sender": "chelo@satspath.com",
+      "recipient": "truja@satspath.com",
+      "rail": "bolt12",
+      "network": "regtest"
+    },
+    {
+      "txid": "2bf93936931750bdf45a6f13c318b2ce3bbb1f3c4777f91ad4216571c6716267",
+      "confirmations": 1,
+      "amount_sats": 7000,
+      "fee_sats": 200,
+      "receiver_detected": true,
+      "vout": 0,
+      "wrong_receiver_rejected": true,
+      "sender": "chelo@satspath.com",
+      "recipient": "truja@satspath.com",
+      "rail": "silent",
+      "network": "regtest"
+    },
+    {
+      "payment_hash": "a806f0ee649c6a66170f587f56f246f5e0b0971415fe6303d56cfb1bd5a832c4",
+      "status": "paid",
+      "amount_sats": 2500,
+      "sender": "chelo@satspath.com",
+      "recipient": "truja@satspath.com",
+      "rail": "lightning",
+      "network": "regtest",
+      "onchain_estimate_msats": 2820000,
+      "lightning_estimate_msats": 0,
+      "fee_msats": 0,
+      "unavailable_fallback": "onchain",
+      "low_cap": "no_route"
+    },
+    {
+      "txid": "cd61b4a7557b72dfb7d39a42986abe20be58ace8aedaf91c3b1cf8c7ff222f8b",
+      "confirmations": 1,
+      "amount_sats": 4500,
+      "fee_sats": 2820,
+      "received": true,
+      "sender": "truja@satspath.com",
+      "recipient": "chelo@satspath.com",
+      "rail": "onchain",
+      "network": "regtest"
+    },
+    {
+      "payment_hash": "2fe0d9f2130174b74166e05636faecd23563e44a1613fbe547f5b204fe8c5210",
+      "status": "paid",
+      "amount_sats": 3000,
+      "fee_msats": 0,
+      "wrong_amount_rejected": true,
+      "sender": "truja@satspath.com",
+      "recipient": "chelo@satspath.com",
+      "rail": "bolt11",
+      "network": "regtest"
+    },
+    {
+      "payment_hash": "97bcffe505cb96945366516795b842367b960e85b2c78fd18a79ceb674d5cab7",
+      "status": "paid",
+      "amount_sats": 5500,
+      "fee_msats": 0,
+      "wrong_amount_rejected": true,
+      "sender": "truja@satspath.com",
+      "recipient": "chelo@satspath.com",
+      "rail": "bolt12",
+      "network": "regtest"
+    },
+    {
+      "txid": "667fc835fdea4fee41004d4a0d7f7d5f195c12bab47e0c0fc8e290927c7cdc2c",
+      "confirmations": 1,
+      "amount_sats": 7000,
+      "fee_sats": 200,
+      "receiver_detected": true,
+      "vout": 0,
+      "wrong_receiver_rejected": true,
+      "sender": "truja@satspath.com",
+      "recipient": "chelo@satspath.com",
+      "rail": "silent",
+      "network": "regtest"
+    },
+    {
+      "payment_hash": "25356df0b2de9189482c89a96eac2f1b61a34d73bb5aade7061f3c9cc7f99e45",
+      "status": "paid",
+      "amount_sats": 2500,
+      "sender": "truja@satspath.com",
+      "recipient": "chelo@satspath.com",
+      "rail": "lightning",
+      "network": "regtest",
+      "onchain_estimate_msats": 2820000,
+      "lightning_estimate_msats": 0,
+      "fee_msats": 0,
+      "unavailable_fallback": "onchain",
+      "low_cap": "no_route"
+    }
+  ],
+  "fee_selection_main": [
+    {
+      "sender": "chelo@satspath.com",
+      "recipient": "truja@satspath.com",
+      "amount_sats": 2500,
+      "onchain_estimate_msats": 2820000,
+      "lightning_estimate_msats": 0,
+      "selected": "lightning",
+      "unavailable_fallback": "onchain",
+      "low_cap": "no_route",
+      "commit": "1d1e368"
+    },
+    {
+      "sender": "truja@satspath.com",
+      "recipient": "chelo@satspath.com",
+      "amount_sats": 2500,
+      "onchain_estimate_msats": 2820000,
+      "lightning_estimate_msats": 0,
+      "selected": "lightning",
+      "unavailable_fallback": "onchain",
+      "low_cap": "no_route",
+      "commit": "1d1e368"
+    }
+  ],
+  "public_bip353_records_for_pilot_names": {
+    "chelo": 0,
+    "truja": 0
+  }
+}

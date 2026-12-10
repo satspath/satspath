@@ -146,6 +146,9 @@ currently shipped wire behavior; a specification excerpt is not an executable AP
 
 ## Historical evidence
 
+- [Chelo–Truja bilateral wallet pilot](evidence/2026-12-10-bilateral-wallet-pilot/bilateral-wallet-pilot.pdf) and
+  [machine-readable receipts](evidence/2026-12-10-bilateral-wallet-pilot/evidence.json): ten confirmed
+  regtest payments, fee selection, and separately recorded Mutinynet Arkade handoffs.
 - [Regtest exercise](daemon_e2e_results.md): recorded local observations; its
   disposable harness was not committed. Automated E2E tests are linked separately.
 - [Security simulation log](../security_tests.md) and
