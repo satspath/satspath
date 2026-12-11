@@ -59,7 +59,9 @@ open_quick_tunnel() {
     "$tunnel" tunnel --no-autoupdate --protocol http2 --url "http://127.0.0.1:$port" >"$work/tunnel.log" 2>&1 &
     tunnel_pid=$!
     for (( attempt=0; attempt<45; attempt++ )); do
-      origin=$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "$work/tunnel.log" | head -n 1 || true)
+      # Match the allocated hostname in the success banner, never the API URL in errors.
+      origin=$(sed -nE 's#.*[|][[:space:]]+(https://[a-z0-9-]+\.trycloudflare\.com)[[:space:]]+[|].*#\1#p' "$work/tunnel.log" |
+        head -n 1 || true)
       if [[ -n "$origin" ]]; then return 0; fi
       if ! kill -0 "$tunnel_pid" 2>/dev/null; then break; fi
       sleep 1
