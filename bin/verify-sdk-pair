@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cargo_dir=${1:?Cargo artifact directory}
+wasm_dir=${2:?WASM artifact directory}
+sha=${3:?expected source commit SHA}
+
+version=$(jq -er '.version' "$cargo_dir/provenance.json")
+for ecosystem in cargo npm; do
+  dir=$cargo_dir
+  [[ "$ecosystem" = cargo ]] || dir=$wasm_dir
+  jq -e --arg version "$version" --arg sha "$sha" --arg ecosystem "$ecosystem" \
+    '.version == $version and .source_sha == $sha and .ecosystem == $ecosystem' "$dir/provenance.json" >/dev/null
+done
+(
+  cd "$cargo_dir"
+  sha256sum --check --strict SHA256SUMS
+  sha256sum -- *.crate | diff - SHA256SUMS
+  for archive in satspath-{handoff,pqc,core,router,swaps,sdk,cli}-"$version".crate; do
+    tar -xOzf "$archive" "${archive%.crate}/.cargo_vcs_info.json" |
+      jq -e --arg sha "$sha" '.git.sha1 == $sha and .git.dirty != true' >/dev/null
+  done
+)
+(
+  cd "$wasm_dir"
+  sha256sum --check --strict SHA256SUMS
+  sha256sum -- *.tgz | diff - SHA256SUMS
+  tar -xOzf "satspath-wasm-$version.tgz" package/package.json |
+    jq -e --arg version "$version" --arg sha "$sha" \
+      '.name == "@satspath/wasm" and .version == $version and .gitHead == $sha' >/dev/null
+)
+printf 'Verified Cargo and WASM %s from %s\n' "$version" "$sha"

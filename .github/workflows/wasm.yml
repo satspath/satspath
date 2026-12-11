@@ -23,6 +23,11 @@ jobs:
       - run: cargo generate-lockfile
       - run: bash bin/build-rust-sdk "$RUNNER_TEMP/satspath-rust"
 
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cargo-sdk-rehearsal
+          path: ${{ runner.temp }}/satspath-rust
+
   profile-parity:
     name: Native and WASM profile conformance
     runs-on: ubuntu-latest
@@ -62,5 +67,35 @@ jobs:
       - run: npm run build --prefix examples/wasm-vite
       - name: Exercise the packed WASM SDK from a clean Vite project
         run: |
-          npm pack ./pkg/release --pack-destination "$RUNNER_TEMP"
-          bash bin/test-wasm-package "$RUNNER_TEMP"/satspath-wasm-*.tgz
+          wasm="$RUNNER_TEMP/satspath-wasm"
+          mkdir -p "$wasm"
+          sha="$(git rev-parse HEAD)"
+          npm pkg set --prefix pkg/release "gitHead=$sha"
+          npm pack ./pkg/release --pack-destination "$wasm"
+          version="$(node -p "require('./pkg/release/package.json').version")"
+          bash bin/test-wasm-package "$wasm/satspath-wasm-$version.tgz"
+          jq -n --arg version "$version" --arg sha "$sha" \
+            '{version: $version, source_sha: $sha, ecosystem: "npm"}' >"$wasm/provenance.json"
+          (cd "$wasm" && sha256sum -- *.tgz > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wasm-sdk-rehearsal
+          path: ${{ runner.temp }}/satspath-wasm
+
+  package-pair:
+    name: Verify Cargo and WASM version, SHA and artifact digests
+    needs: [rust-package, profile-parity]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: cargo-sdk-rehearsal
+          path: cargo-sdk
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: wasm-sdk-rehearsal
+          path: wasm-sdk
+      - run: bash bin/verify-sdk-pair cargo-sdk wasm-sdk "$GITHUB_SHA"
