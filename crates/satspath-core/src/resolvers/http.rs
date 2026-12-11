@@ -478,12 +478,14 @@ mod tests {
 
     #[tokio::test]
     async fn test_attack_memory_exhaustion_dos() {
-        use tokio_rustls::rustls::{pki_types::PrivatePkcs8KeyDer, ServerConfig};
+        use tokio_rustls::rustls::{crypto::ring, pki_types::PrivatePkcs8KeyDer, ServerConfig};
 
         // Route a public-looking hostname to a local TLS mock through a test-only client.
         // Production construction retains DNS answer validation and cannot inject this client.
         let cert = rcgen::generate_simple_self_signed(vec!["profile.example".into()]).unwrap();
-        let config = ServerConfig::builder()
+        let config = ServerConfig::builder_with_provider(Arc::new(ring::default_provider()))
+            .with_safe_default_protocol_versions()
+            .unwrap()
             .with_no_client_auth()
             .with_single_cert(
                 vec![cert.cert.der().clone()],
