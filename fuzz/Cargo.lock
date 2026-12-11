@@ -357,6 +357,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "dnssec-prover"
+version = "0.6.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d9468f1a08c50bd1e5ad91b151e11ce8e806f8fa1c1eb9b07f66c7011de45a2e"
+dependencies = [
+ "bitcoin_hashes",
+]
+
+[[package]]
 name = "enum-as-inner"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1389,6 +1398,7 @@ dependencies = [
  "canonical_json",
  "chrono",
  "futures-util",
+ "getrandom 0.2.17",
  "hex",
  "hickory-resolver",
  "hmac",
@@ -1413,10 +1423,13 @@ dependencies = [
 name = "satspath-fuzz"
 version = "0.0.0"
 dependencies = [
+ "bitcoin",
  "canonical_json",
+ "dnssec-prover",
  "hex",
  "libfuzzer-sys",
  "satspath-core",
+ "satspath-handoff",
  "satspath-router",
  "secp256k1",
  "serde",

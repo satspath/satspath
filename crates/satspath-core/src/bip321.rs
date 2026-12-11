@@ -258,6 +258,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn readiness_normalizes_parameter_names_before_rejecting_duplicates() {
+        for parameters in [
+            "amount=1&Amount=2",
+            "lightning=invoice&%6cightning=invoice",
+            "ark=address&ARK=address",
+            "req-foo=bar",
+            "REQ%2Dfoo=bar",
+        ] {
+            let uri = format!("bitcoin:bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq?{parameters}");
+            assert!(parse_bip321(&uri).is_err(), "{parameters}");
+        }
+    }
+
+    #[test]
     fn bolt12_handoff_checks_clock_features_and_network() {
         use bech32::ToBase32;
         use bitcoin::{blockdata::constants::ChainHash, Network};

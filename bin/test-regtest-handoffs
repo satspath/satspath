@@ -101,6 +101,13 @@ check_handoff "$address" 4500 regtest |
 expect_rejected 'destination mismatch' "$wrong_address" 4500 regtest
 expect_rejected 'parameters do not match' "$address" 4501 regtest
 expect_rejected 'method network does not match' "$address" 4500 signet
+# The wallet enforces relay dust independently of the exact-amount URI.
+if btc -rpcwallet=payer sendtoaddress "$address" 0.00000293 >"$work/rejection.log" 2>&1 ||
+    ! grep -Eiq 'dust|amount too small' "$work/rejection.log"; then
+  printf 'Expected Bitcoin Core to reject the 293-sat P2WPKH output\n' >&2
+  cat "$work/rejection.log" >&2
+  exit 1
+fi
 txid=$(btc -rpcwallet=payer sendtoaddress "$address" 0.00004500)
 mine 1
 btc -rpcwallet=receiver gettransaction "$txid" |

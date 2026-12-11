@@ -259,6 +259,8 @@ pub fn bolt11_network(s: &str) -> Option<Network> {
     // Regtest must precede mainnet because `lnbcrt` starts with `lnbc`.
     if lower.starts_with("lnbcrt") {
         Some(Network::Regtest)
+    } else if lower.starts_with("lntbs") {
+        Some(Network::Signet)
     } else if lower.starts_with("lntb") {
         Some(Network::Testnet)
     } else if lower.starts_with("lnbc") {
@@ -582,6 +584,33 @@ mod tests {
             &raw,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn readiness_amount_units_are_exact_at_supply_and_integer_boundaries() {
+        for (btc, sats) in [
+            ("0.00000001", 1u64),
+            ("0.00000294", 294),
+            ("0.99999999", 99_999_999),
+            ("1.00000001", 100_000_001),
+            ("21000000.00000000", MAX_SATS),
+        ] {
+            assert_eq!(btc_amount(btc), Ok(sats));
+            assert_eq!(format_btc_amount(sats), btc);
+            let msats = sats.checked_mul(1000).unwrap();
+            assert_eq!(msats / 1000, sats);
+        }
+        for invalid in [
+            "0",
+            "0.000000001",
+            "1e-8",
+            "21000000.00000001",
+            "18446744073709551615",
+            "18446744073709551616",
+        ] {
+            assert!(btc_amount(invalid).is_err(), "{invalid}");
+        }
+        assert!(amount(u64::MAX).is_err());
     }
 
     #[test]
@@ -988,6 +1017,8 @@ mod invoice_tests {
     fn bolt11_network_classification() {
         assert_eq!(bolt11_network("lnbc100u..."), Some(Network::Bitcoin));
         assert_eq!(bolt11_network("LNBC100U..."), Some(Network::Bitcoin));
+        assert_eq!(bolt11_network("lntbs20m..."), Some(Network::Signet));
+        assert_eq!(bolt11_network("LNTBS20M..."), Some(Network::Signet));
         assert_eq!(bolt11_network("lntb20m..."), Some(Network::Testnet));
         assert_eq!(bolt11_network("LNTB20M..."), Some(Network::Testnet));
         assert_eq!(bolt11_network("lnbcrt50u..."), Some(Network::Regtest));

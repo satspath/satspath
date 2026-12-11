@@ -30,6 +30,8 @@ jobs:
         target:
           - fuzz_bip321
           - fuzz_bip353
+          - fuzz_dnssec_proof
+          - fuzz_wallet_payload
           - fuzz_bolt12
           - fuzz_canonical_json
           - fuzz_ownership_proof
@@ -82,6 +84,8 @@ jobs:
           fi
           if [ "$FUZZ_TARGET" = "fuzz_bip321" ]; then
             cargo fuzz run "$FUZZ_TARGET" "fuzz/corpus/$FUZZ_TARGET" -- -max_total_time="$MAX_TIME" -max_len=65537
+          elif [ "$FUZZ_TARGET" = "fuzz_dnssec_proof" ]; then
+            cargo fuzz run "$FUZZ_TARGET" -- -max_total_time="$MAX_TIME" -max_len=262144
           elif [ -d "fuzz/corpus/$FUZZ_TARGET" ]; then
             cargo fuzz run "$FUZZ_TARGET" "fuzz/corpus/$FUZZ_TARGET" -- -max_total_time="$MAX_TIME"
           else

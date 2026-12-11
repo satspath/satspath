@@ -21,6 +21,7 @@ same change.
 | What does the daemon actually accept/return? | [HTTP API](API_REFERENCE.md), [OpenAPI](openapi.yaml), and [router source](../crates/satspathd/src/router.rs) |
 | How do I run it locally? | [Docker guide](docker.md) and [authority deployment limitations](../deploy/README.md) |
 | What do health and metrics mean? | [Telemetry](telemetry.md) |
+| How are mainnet handoff boundaries tested? | [Mainnet readiness regressions](mainnet_readiness.md) |
 | What work remains? | [Project roadmap and GitHub issues](../ROADMAP.md) |
 
 ## Lifecycle capability matrix by interface
