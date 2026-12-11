@@ -25,6 +25,7 @@ done
   sha256sum --check --strict SHA256SUMS
   sha256sum -- *.tgz | diff - SHA256SUMS
   tar -xOzf "satspath-wasm-$version.tgz" package/package.json |
-    jq -e --arg version "$version" '.name == "@satspath/wasm" and .version == $version' >/dev/null
+    jq -e --arg version "$version" --arg sha "$sha" \
+      '.name == "@satspath/wasm" and .version == $version and .gitHead == $sha' >/dev/null
 )
 printf 'Verified Cargo and WASM %s from %s\n' "$version" "$sha"
