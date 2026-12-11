@@ -49,6 +49,7 @@ jobs:
     outputs:
       lightning_configured: ${{ steps.fixtures.outputs.lightning_configured }}
     env:
+      SATSPATH_NATIVE_CLI: target/debug/satspath
       SATSPATH_LIVE_ONCHAIN_ALIAS: ${{ inputs.onchain_alias || vars.SATSPATH_LIVE_ONCHAIN_ALIAS }}
       SATSPATH_LIVE_LIGHTNING_ALIAS: ${{ inputs.lightning_alias || vars.SATSPATH_LIVE_LIGHTNING_ALIAS }}
       SATSPATH_LIVE_LIGHTNING_ADDRESS: ${{ inputs.lightning_address || vars.SATSPATH_LIVE_LIGHTNING_ADDRESS }}
@@ -151,7 +152,9 @@ jobs:
         with:
           toolchain: stable
       - name: Build the public Lightning acceptance test
-        run: cargo test -p satspath-router --test public_lightning_handoff --no-run
+        run: |
+          cargo build -p satspath-cli
+          cargo test -p satspath-router --test public_lightning_handoff --no-run
       - name: Download the pinned Cloudflare Quick Tunnel client
         run: |
           set -euo pipefail

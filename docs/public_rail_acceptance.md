@@ -41,3 +41,13 @@ When choosing a new DNS provider, use the manual Daemon End-to-End Suite input
 `probe_dnssec_domains` to check that each authoritative zone has a public,
 authenticated DS record. The strict rail checks also validate the complete
 chain and the BIP-353 TXT record for each configured alias.
+
+The public Lightning producer verifies the signed profile and HTTPS method
+ownership, fetches a fresh 2,500-sat invoice and passes a temporary quote to
+`satspath check-handoff` in a separate process. The CLI independently checks
+the expected alias, amount, invoice network and pinned receiver key and rejects
+an incompatible amount. The named CI regression also checks expired ownership,
+expired invoices and incompatible payer bounds. A manual run needs a built CLI
+at `SATSPATH_NATIVE_CLI` (the disposable script defaults to
+`target/debug/satspath`). The daemon-specific public evidence is tracked in
+[#205](https://github.com/satspath/satspath/issues/205).

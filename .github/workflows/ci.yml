@@ -65,6 +65,11 @@ jobs:
       - name: Check workspace
         run: cargo check --workspace --all-features
 
+      - name: Lightning expired proof and incompatible invoice rejection
+        run: |
+          cargo test -p satspath-router lightning_handoff_pins_proof_invoice_and_expiry
+          cargo test -p satspath-cli independent_bolt11_check_requires_payer_supplied_key_amount_network_and_expiry
+
       - name: Run all tests
         run: cargo test --workspace --all-features
 

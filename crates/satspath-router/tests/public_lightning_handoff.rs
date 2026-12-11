@@ -12,7 +12,8 @@ use satspath_router::lightning::{
     fetch_verified_method_invoice, lightning_ownership_body, lightning_ownership_url,
     verified_method_descriptors,
 };
-use std::path::PathBuf;
+use satspath_router::{QuoteRecipient, QuoteResponse};
+use std::{path::PathBuf, process::Command};
 
 #[test]
 #[ignore = "generates the signed profile for the disposable public Signet fixture"]
@@ -104,8 +105,61 @@ async fn public_lightning_profile_and_invoice() -> Result<()> {
             .contains(&method.ownership_descriptor()),
         "public Lightning method ownership is absent, expired, or invalid"
     );
-    fetch_verified_method_invoice(method, 2_500, &network)
+    let invoice = fetch_verified_method_invoice(method, 2_500, &network)
         .await
         .with_context(|| format!("{network} LNURL invoice retrieval or validation failed"))?;
+    let fixture = tempfile::NamedTempFile::new()?;
+    let quote = QuoteResponse::Ok {
+        recipient: QuoteRecipient {
+            alias: profile.profile.alias.clone(),
+            verified: true,
+            profile_signature_verified: true,
+            identifier_verified: false,
+            identifier_verification: "HTTPS profile and receiver proof checked by smoke producer"
+                .into(),
+            fingerprint: None,
+        },
+        selected_method: method.clone(),
+        fee_sats: None,
+        eta: None,
+        reason: "public invoice handoff smoke".into(),
+        qr: invoice,
+        execution: None,
+        wallet_hint: None,
+    };
+    serde_json::to_writer(fixture.as_file(), &quote)?;
+    let cli = std::env::var_os("SATSPATH_NATIVE_CLI").context("set SATSPATH_NATIVE_CLI")?;
+    let check = |amount: &str| {
+        Command::new(&cli)
+            .arg("check-handoff")
+            .arg(fixture.path())
+            .args([
+                "--recipient",
+                &canonical,
+                "--destination",
+                &expected_key.to_string(),
+                "--amount-sats",
+                amount,
+                "--network",
+                &network,
+            ])
+            .output()
+    };
+    let output = check("2500")?;
+    ensure!(
+        output.status.success(),
+        "independent CLI rejected the public invoice"
+    );
+    let result: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    ensure!(
+        result["status"] == "valid_handoff"
+            && result["requires_host_wallet_approval"] == true
+            && result["approval_granted"] == false,
+        "CLI did not return an approval-gated handoff"
+    );
+    ensure!(
+        !check("2501")?.status.success(),
+        "CLI accepted an incompatible amount"
+    );
     Ok(())
 }
