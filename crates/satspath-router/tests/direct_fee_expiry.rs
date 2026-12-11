@@ -73,7 +73,7 @@ fn fee_comparison_checks_invoice_expiry_at_the_supplied_comparison_time() {
         available: true,
         total_fee_msats: Some(0),
         fee_source: "trusted fixture",
-        quoted_at: now - 1,
+        quoted_at: now - 60,
         expires_at: now + 10,
     }];
     assert!(
@@ -82,7 +82,11 @@ fn fee_comparison_checks_invoice_expiry_at_the_supplied_comparison_time() {
             .is_none(),
         "selector chose an invoice expired at DirectFeeRequest.now"
     );
-    request.now -= 1;
+    request.now = now - 59;
+    assert!(select_lowest_direct_fee(&request, &candidates)
+        .unwrap()
+        .is_none());
+    request.now = now - 60;
     assert!(select_lowest_direct_fee(&request, &candidates)
         .unwrap()
         .is_some());
