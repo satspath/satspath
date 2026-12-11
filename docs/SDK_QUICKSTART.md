@@ -362,3 +362,13 @@ export async function prepareBolt12(
   return resolver.prepare_bolt12_handoff_async(request, gatewayBaseUrl);
 }
 ```
+
+### Cargo and WASM packaging rehearsal
+
+The [WASM SDK workflow](../.github/workflows/wasm.yml) packs both ecosystems and
+runs the extracted Rust SDK and the packed WASM package in temporary consumer
+projects. Download `cargo-sdk-rehearsal` and `wasm-sdk-rehearsal` from the same
+run, then use `bin/verify-sdk-pair CARGO_DIR WASM_DIR EXPECTED_CHECKOUT_SHA`.
+The verifier checks both version and source SHA records, Cargo's embedded VCS
+metadata, the npm manifest and archive digests. The workflow artifacts record
+CI provenance for an unpublished rehearsal.

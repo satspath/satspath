@@ -40,3 +40,4 @@ cargo run --quiet --manifest-path "$manifest"
 cp Cargo.lock "$destination/"
 jq -n --arg version "$version" --arg sha "$(git rev-parse HEAD)" \
   '{version: $version, source_sha: $sha, ecosystem: "cargo"}' >"$destination/provenance.json"
+(cd "$destination" && sha256sum -- *.crate > SHA256SUMS)
