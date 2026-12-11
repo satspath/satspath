@@ -1,0 +1,33 @@
+name: Verify published npm WASM SDK
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact npm version, for example 0.1.0
+        required: true
+        type: string
+      source_sha:
+        description: Full release source commit SHA
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@1e60f620b9541d16bece96c5465dc8ee9832be0b
+        with:
+          node-version: '24'
+      - name: Verify registry provenance and clean Vite TypeScript consumption
+        env:
+          SDK_VERSION: ${{ inputs.version }}
+          SDK_SOURCE_SHA: ${{ inputs.source_sha }}
+        run: bash bin/verify-published-wasm "$SDK_VERSION" "$SDK_SOURCE_SHA"
