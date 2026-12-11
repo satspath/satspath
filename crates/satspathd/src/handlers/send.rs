@@ -644,6 +644,7 @@ mod tests {
 
     fn test_state(home: &Path) -> AppState {
         AppState {
+            payment_drafts: Default::default(),
             alias_test_client: None,
             p2p: crate::p2p::Bridge::new(false),
             home: home.to_owned(),

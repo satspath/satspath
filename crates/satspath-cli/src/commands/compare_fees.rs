@@ -5,68 +5,12 @@ use satspath_router::{
     alias_handoffs::{
         resolve_dns_handoffs, resolve_profile_handoffs, AliasHandoffRequest, ResolvedHandoffs,
     },
-    direct_fees::{select_lowest_direct_fee, DirectFeeQuote, DirectFeeRequest},
-    PaymentRail, PaymentUrgency, QuoteResponse, SenderCapabilities,
+    direct_fees::{select_lowest_direct_fee, DirectFeeRequest},
+    fee_book::{bind_fee_estimates, FeeBook, FeeEstimate, FeeSender},
+    PaymentRail, PaymentUrgency, QuoteResponse,
 };
-use serde::{de::DeserializeOwned, Deserialize};
+use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
-
-#[derive(Deserialize)]
-struct FeeBook {
-    sender: Sender,
-    candidates: Vec<Candidate>,
-}
-
-#[derive(Deserialize)]
-struct Sender {
-    #[serde(default)]
-    onchain: bool,
-    #[serde(default)]
-    lightning: bool,
-    ark_server: Option<String>,
-    ark_operator: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct Candidate {
-    handoff: QuoteResponse,
-    network: String,
-    amount_sats: u64,
-    urgency: PaymentUrgency,
-    available: bool,
-    total_fee_msats: Option<u64>,
-    fee_source: String,
-    quoted_at: u64,
-    expires_at: u64,
-}
-
-impl Sender {
-    fn capabilities(
-        &self,
-    ) -> Result<(
-        SenderCapabilities,
-        Option<bitcoin::secp256k1::XOnlyPublicKey>,
-    )> {
-        let operator = self
-            .ark_operator
-            .as_deref()
-            .map(str::parse)
-            .transpose()
-            .context("invalid x-only sender Ark operator key")?;
-        ensure!(
-            self.ark_server.is_some() == operator.is_some(),
-            "sender Ark capability requires both its ASP origin and operator key"
-        );
-        Ok((
-            SenderCapabilities {
-                has_onchain: self.onchain,
-                has_lightning: self.lightning,
-                ark_server: self.ark_server.clone(),
-            },
-            operator,
-        ))
-    }
-}
 
 fn read_book<T: DeserializeOwned>(input: &Path) -> Result<T> {
     const MAX_BOOK_BYTES: u64 = 512 * 1024;
@@ -90,7 +34,7 @@ pub async fn cmd_resolve_direct_handoffs(
     network: &str,
     identity_pin: Option<&str>,
 ) -> Result<()> {
-    let sender: Sender = read_book(sender_file)?;
+    let sender: FeeSender = read_book(sender_file)?;
     let (sender, operator) = sender.capabilities()?;
     let request = AliasHandoffRequest {
         recipient,
@@ -165,43 +109,10 @@ pub fn cmd_compare_direct_fees(
 
 fn compare_with_alias(
     request: &DirectFeeRequest<'_>,
-    candidates: &[Candidate],
+    candidates: &[FeeEstimate],
     resolved: Option<&ResolvedHandoffs>,
 ) -> Result<Value> {
-    if let Some(bundle) = resolved {
-        ensure!(
-            satspath_core::privacy::canonical_identifier(&bundle.recipient)
-                == satspath_core::privacy::canonical_identifier(request.recipient)
-                && bundle.amount_sats == request.amount_sats
-                && bundle.network == request.network,
-            "resolved handoffs do not match the requested recipient, amount, and network"
-        );
-    }
-    let quotes: Vec<_> = candidates
-        .iter()
-        .filter_map(|candidate| {
-            let (handoff, expires_at) = if let Some(bundle) = resolved {
-                let QuoteResponse::Ok { qr, .. } = &candidate.handoff else { return None; };
-                let source = bundle.candidates.iter().find(|source| {
-                    matches!(&source.handoff, QuoteResponse::Ok { qr: payload, .. } if payload == qr)
-                })?;
-                (&source.handoff, candidate.expires_at.min(source.expires_at.unwrap_or(u64::MAX)))
-            } else {
-                (&candidate.handoff, candidate.expires_at)
-            };
-            Some(DirectFeeQuote {
-            handoff,
-            network: &candidate.network,
-            amount_sats: candidate.amount_sats,
-            urgency: candidate.urgency,
-            available: candidate.available,
-            total_fee_msats: candidate.total_fee_msats,
-            fee_source: &candidate.fee_source,
-            quoted_at: candidate.quoted_at,
-            expires_at,
-            })
-        })
-        .collect();
+    let quotes = bind_fee_estimates(request, candidates, resolved)?;
     let Some(selection) = select_lowest_direct_fee(request, &quotes)? else {
         return Ok(
             json!({"status":"no_route", "reason":"no available, comparable direct handoff within the fee cap"}),
@@ -232,6 +143,7 @@ fn compare_with_alias(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use satspath_router::SenderCapabilities;
 
     #[test]
     fn fee_output_excludes_unknown_expired_or_unavailable_estimates() {

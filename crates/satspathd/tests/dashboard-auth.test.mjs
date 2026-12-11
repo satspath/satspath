@@ -8,6 +8,8 @@ const origin = 'http://127.0.0.1:9737';
 const ownerMutations = [
   ['POST', '/v1/send'], ['GET', '/v1/invites'], ['GET', '/v1/invites/notifications'],
   ['POST', '/v1/claim'],
+  ['POST', '/v1/payment-request/prepare'], ['POST', '/v1/payment-request/compare'],
+  ['POST', '/v1/payment-request/confirm'],
   ['POST', '/v1/profile/challenge'], ['POST', '/v1/profile/verify'],
   ['POST', '/v1/onboarding/challenge'], ['POST', '/v1/onboarding/verify'],
   ['POST', '/v1/profile/methods/proof'],
@@ -31,7 +33,7 @@ test('one unlock authenticates all owner mutations but no public requests', asyn
     await client.request(path);
     assert.equal(calls.at(-1).options.headers.has('authorization'), false);
   }
-  for (const path of ['/v1/receive', '/v1/dns/resolve', '/v1/transparency/verify/inclusion', '/v1/transparency/verify/catena', '/v1/profile/recover', '/v2/resolve']) {
+  for (const path of ['/v1/receive', '/v1/payment-request', '/v1/dns/resolve', '/v1/transparency/verify/inclusion', '/v1/transparency/verify/catena', '/v1/profile/recover', '/v2/resolve']) {
     await client.request(path, { method: 'POST' });
     assert.equal(calls.at(-1).options.headers.has('authorization'), false);
   }
@@ -186,6 +188,7 @@ async function notificationHarness(apiFetch) {
   const show = el => { el.classList.remove('hidden'); el.classList.add('show'); };
   const create = new Function('$', 'authInput', 'apiFetch', 'hide', 'show', 'esc', 'fillSend', 'dismissNotification', `
     let notificationGeneration = 0;
+    const paymentRequests = { lock() {} };
     const lock = () => { ${onLock[1]} };
     const loadNotifications = async () => { ${loader[1]} };
     return { lock, loadNotifications };

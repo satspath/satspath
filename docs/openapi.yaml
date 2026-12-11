@@ -1431,6 +1431,119 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+  /v1/payment-request:
+    post:
+      tags:
+      - Resolution & Routing
+      summary: Create a multi-rail request link and QR
+      operationId: createPaymentRequest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentRequestCreate'
+      security: []
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentRequestShare'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /v1/payment-request/prepare:
+    post:
+      tags:
+      - Resolution & Routing
+      summary: Verify a signed DNS profile and prepare exact instructions
+      operationId: preparePaymentRequest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentRequestPrepare'
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentRequestPrepared'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /v1/payment-request/compare:
+    post:
+      tags:
+      - Resolution & Routing
+      summary: Match the payer fee book to exact prepared instructions
+      operationId: comparePaymentRequest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentRequestCompare'
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentRequestReview'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /v1/payment-request/confirm:
+    post:
+      tags:
+      - Resolution & Routing
+      summary: Revalidate the selection and return its external wallet instruction
+      operationId: confirmPaymentRequest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentRequestConfirm'
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentRequestWallet'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /v1/dns/resolve:
     post:
       tags:
@@ -5044,6 +5157,136 @@ components:
       - name
       - error
       - strict_mode
+    PaymentRequestCreate:
+      type: object
+      additionalProperties: false
+      required: [amount_sats]
+      properties:
+        amount_sats: {type: integer, minimum: 1, maximum: 2100000000000000}
+    PaymentRequestShare:
+      type: object
+      required: [link, qr_svg]
+      properties:
+        link: {type: string, format: uri}
+        qr_svg: {type: string}
+    PaymentRequestFields:
+      type: object
+      additionalProperties: false
+      required: [recipient, amount_sats, network]
+      properties:
+        recipient: {type: string}
+        amount_sats: {type: integer, minimum: 1, maximum: 2100000000000000}
+        network: {type: string, enum: [mainnet, testnet, signet, regtest, mutinynet]}
+    PaymentRequestSender:
+      type: object
+      properties:
+        onchain: {type: boolean, default: false}
+        lightning: {type: boolean, default: false}
+        ark_server: {type: string, format: uri, nullable: true}
+        ark_operator: {type: string, nullable: true}
+    PaymentRequestPrepare:
+      type: object
+      additionalProperties: false
+      required: [request, sender]
+      properties:
+        request:
+          $ref: '#/components/schemas/PaymentRequestFields'
+        sender:
+          $ref: '#/components/schemas/PaymentRequestSender'
+    PaymentRequestPrepared:
+      type: object
+      required: [draft_id, handoffs]
+      properties:
+        draft_id: {type: string, format: uuid}
+        handoffs:
+          type: object
+          required: [recipient, amount_sats, network, candidates, rejected]
+          properties:
+            recipient: {type: string}
+            amount_sats: {type: integer}
+            network: {type: string}
+            rejected:
+              type: array
+              items: {type: string}
+            candidates:
+              type: array
+              items:
+                type: object
+                required: [handoff, expires_at]
+                properties:
+                  handoff:
+                    $ref: '#/components/schemas/QuoteOk'
+                  expires_at: {type: integer, nullable: true}
+    PaymentRequestCompare:
+      type: object
+      additionalProperties: false
+      required: [draft_id, book]
+      properties:
+        draft_id: {type: string, format: uuid}
+        book:
+          type: object
+          required: [sender, candidates]
+          properties:
+            sender:
+              $ref: '#/components/schemas/PaymentRequestSender'
+            candidates:
+              type: array
+              items:
+                type: object
+                required: [handoff, network, amount_sats, urgency, available, fee_source, quoted_at, expires_at]
+                properties:
+                  handoff:
+                    $ref: '#/components/schemas/QuoteOk'
+                  network: {type: string}
+                  amount_sats: {type: integer}
+                  urgency: {type: string, enum: [Normal]}
+                  available: {type: boolean}
+                  total_fee_msats: {type: integer, nullable: true, minimum: 0}
+                  fee_source: {type: string}
+                  quoted_at: {type: integer, description: Unix seconds}
+                  expires_at: {type: integer, description: Unix seconds}
+    PaymentRequestSelection:
+      type: object
+      nullable: true
+      additionalProperties: false
+      required: [rail, payment_payload, total_fee_msats, fee_expires_at, fee_source]
+      properties:
+        rail: {type: string, enum: [onchain, lightning, ark]}
+        payment_payload: {type: string}
+        total_fee_msats: {type: integer, minimum: 0}
+        fee_expires_at: {type: integer, description: Unix seconds}
+        fee_source: {type: string}
+    PaymentRequestReview:
+      type: object
+      required: [selection, routes]
+      properties:
+        selection:
+          $ref: '#/components/schemas/PaymentRequestSelection'
+        routes:
+          type: array
+          items:
+            type: object
+            required: [rail, total_fee_msats, reason]
+            properties:
+              rail: {type: string}
+              total_fee_msats: {type: integer, nullable: true}
+              reason: {type: string}
+    PaymentRequestConfirm:
+      type: object
+      additionalProperties: false
+      required: [quote, selection]
+      properties:
+        quote:
+          $ref: '#/components/schemas/PaymentRequestCompare'
+        selection:
+          $ref: '#/components/schemas/PaymentRequestSelection'
+    PaymentRequestWallet:
+      type: object
+      required: [wallet_uri, qr_svg, expires_at]
+      properties:
+        wallet_uri: {type: string}
+        qr_svg: {type: string}
+        expires_at: {type: integer, description: Unix seconds}
     ReceiveRequest:
       type: object
       properties:

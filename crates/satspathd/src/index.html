@@ -163,6 +163,12 @@
     border: 1px solid rgba(168, 85, 247, 0.3);
   }
 
+  .payment-request-rails { border: 0; padding: 12px 0; }
+  .payment-request-rails legend { margin-top: 12px; }
+  .payment-request-choices { display: flex; flex-wrap: wrap; gap: 16px; margin: 8px 0; }
+  .payment-request-choices label { display: inline-flex; align-items: center; gap: 8px; }
+  .payment-request-choices input { width: auto; margin: 0; accent-color: #fff; }
+
   /* Action Buttons */
   button.action {
     width: 100%;
@@ -447,7 +453,7 @@
   <div class="chrome">
     <nav>
       <button data-tab="control" class="active">Node Control</button>
-      <button data-tab="send">Send</button>
+      <button data-tab="send">Pay</button>
       <button data-tab="receive">Receive</button>
       <button data-tab="claim" id="nav-claim">Claim</button>
       <button data-tab="profile">My Profile</button>
@@ -496,8 +502,53 @@
     </section>
     <section id="tab-send" class="hidden">
       <div id="s-notifications" class="card hidden" style="margin-bottom:20px; border-color: rgba(52, 211, 153, 0.4); background: rgba(52, 211, 153, 0.08);"></div>
-      <h2>Send Payment</h2>
-      <p class="tagline">Decentralized, non-custodial path routing.</p>
+      <h2>Pay</h2>
+      <div class="field-group">
+        <label for="request-link">SatsPath payment request</label>
+        <input id="request-link" type="text" autocomplete="off" placeholder="Paste the request link" />
+      </div>
+      <button type="button" class="copy" id="request-review">Review link</button>
+      <button type="button" class="copy" id="request-scan">Scan QR</button>
+      <label for="request-image" style="display:inline-block;margin:8px">Or choose a QR image</label>
+      <input id="request-image" type="file" accept="image/*" />
+      <video id="request-camera" style="width:100%;max-height:280px" playsinline muted hidden></video>
+      <p class="reason" id="request-status" role="status"></p>
+      <div id="request-details" class="card hidden">
+        <h3 id="request-recipient"></h3>
+        <p id="request-amount"></p>
+        <p class="reason" id="request-network"></p>
+        <fieldset class="payment-request-rails">
+          <legend>Rails your external wallet can pay with</legend>
+          <div class="payment-request-choices">
+            <label><input id="request-onchain" type="checkbox" /> On-chain</label>
+            <label><input id="request-lightning" type="checkbox" /> Lightning</label>
+          </div>
+          <div class="field-group">
+            <label for="request-ark-server">Ark ASP origin (optional)</label>
+            <input id="request-ark-server" type="url" placeholder="https://ark.example" autocomplete="off" />
+            <label for="request-ark-operator">Ark operator key (x-only)</label>
+            <input id="request-ark-operator" type="text" autocomplete="off" />
+          </div>
+        </fieldset>
+        <button type="button" class="action" id="request-prepare">Verify recipient and prepare routes</button>
+        <ul id="request-routes" class="reason"></ul>
+        <div id="request-estimates" class="hidden">
+          <button type="button" class="copy" id="request-download">Download exact payment instructions</button>
+          <div class="field-group" style="margin-top:12px">
+            <label for="request-fees">Import payer fee estimates (CLI JSON)</label>
+            <input type="file" id="request-fees" accept=".json,application/json" />
+          </div>
+        </div>
+        <p id="request-selection" role="status"></p>
+        <button type="button" class="action hidden" id="request-confirm">Confirm and open external wallet</button>
+        <div id="request-wallet" class="hidden">
+          <div class="qr" id="request-wallet-qr"></div>
+          <button type="button" class="copy" id="request-wallet-copy">Copy payment instruction</button>
+        </div>
+      </div>
+
+      <details style="margin-top:22px">
+        <summary>Send without a payment request</summary>
       
       <div class="field-group">
         <label>Recipient Identifier</label>
@@ -513,6 +564,7 @@
       
       <div class="card hidden" id="s-card"></div>
       <div class="err hidden" id="s-err"></div>
+      </details>
     </section>
 
     <!-- CLAIM -->
@@ -626,12 +678,11 @@
 
     <!-- RECEIVE -->
     <section id="tab-receive" class="hidden">
-      <h2>My Receive Point</h2>
-      <p class="tagline">Non-custodial pointer generated locally.</p>
+      <h2>Receive</h2>
       
       <div class="field-group" style="display: flex; gap: 12px;">
         <div style="flex: 1;">
-          <label for="r-rail-select">Preferred Rail</label>
+          <label for="r-rail-select">Direct wallet QR rail</label>
           <select id="r-rail-select" style="width: 100%; font-family: var(--font-sans); font-size: 14px; color: #fff; background: rgba(9, 9, 11, 0.5); border: 1px solid var(--border); border-radius: 10px; padding: 11px; outline: none; appearance: none;">
             <option value="">Auto</option>
             <option value="lightning">Lightning</option>
@@ -645,7 +696,15 @@
         </div>
       </div>
 
-      <button class="action" id="r-go">Generate QR Code</button>
+      <button type="button" class="action" id="r-share">Create SatsPath request</button>
+      <div class="card hidden" id="r-share-card">
+        <div class="qr" id="r-share-qr"></div>
+        <label for="r-share-link">Share this link or QR with a SatsPath payer</label>
+        <input id="r-share-link" type="text" readonly />
+        <button type="button" class="copy" id="r-share-copy">Copy request link</button>
+      </div>
+      <p class="reason" id="r-share-status" role="status"></p>
+      <button class="action ghost" id="r-go">Generate direct wallet QR</button>
       
       <div class="card hidden" id="r-card">
         <div class="qr" id="r-qr"></div>
@@ -708,11 +767,14 @@
 
 <script type="module">
   import { createDashboardClient } from '/dashboard-auth.mjs';
+  import { initPaymentRequests } from '/payment-request.mjs';
   const $ = (id) => document.getElementById(id);
   const authInput = $('dashboard-admin-token');
+  let paymentRequests;
   let notificationGeneration = 0; // Locking invalidates both fetch and body-reading work.
   const dashboardAuth = createDashboardClient({ origin: location.origin, onLock: () => {
     notificationGeneration++;
+    paymentRequests?.lock();
     const notifications = $('s-notifications');
     notifications.innerHTML = '';
     notifications.classList.add('hidden');
@@ -764,6 +826,7 @@
     if (tabName === "control") loadControl();
     if (tabName === "transparency") loadTransparency();
     if (tabName === "send") loadNotifications();
+    else paymentRequests?.stopCamera();
   };
   document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => switchTab(b.dataset.tab)));
   async function loadControl() {
@@ -1302,6 +1365,12 @@
     }
   });
 
+  paymentRequests = initPaymentRequests({ $, apiFetch, show, hide, openPay: () => switchTab("send") });
+  const openRequestLink = () => {
+    if (location.hash.startsWith('#satspath-request=')) paymentRequests.open(location.href);
+  };
+  window.addEventListener('hashchange', openRequestLink);
+
   // URL Query and deep-linking initialization
   const urlParams = new URLSearchParams(window.location.search);
   const paramInvite = urlParams.get("invite_id") || urlParams.get("token");
@@ -1311,6 +1380,8 @@
       $("c-invite-id").value = paramInvite;
       inspectInvite(paramInvite);
     }
+  } else if (location.hash.startsWith("#satspath-request=")) {
+    openRequestLink();
   } else {
     loadNotifications();
   }

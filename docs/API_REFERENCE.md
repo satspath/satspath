@@ -99,7 +99,7 @@ private invite listings require authentication even for reads:
 
 1. Any request that is **not** `GET`, `HEAD`, or `OPTIONS` requires the Bearer
    token, **except** this public allow-list:
-   `POST /v1/receive`, `POST /v1/dns/resolve`,
+   `POST /v1/receive`, `POST /v1/payment-request`, `POST /v1/dns/resolve`,
    `POST /v1/transparency/verify/inclusion`, `POST /v1/transparency/verify/catena`,
    `POST /v1/profile/recover`, and `POST /v2/resolve`.
 2. `/v1/invites` and `/v1/invites/notifications` require the token, including
@@ -269,8 +269,8 @@ the normal JSON limit is 65,536 bytes.
 
 ## 5. Endpoint index
 
-Access is **Public** (no token) or **Bearer** (token required). 58 operations
-across 53 paths.
+Access is **Public** (no token) or **Bearer** (token required). 62 operations
+across 57 paths.
 
 ### UI
 
@@ -326,6 +326,10 @@ across 53 paths.
 | `POST` | `/v1/pay` | Bearer | Wallet handoff (never executes payment) |
 | `POST` | `/v1/send` | Bearer | Preview send using the verified local SQLite profile; otherwise no route or experimental invite for a truly unknown alias |
 | `POST` | `/v1/receive` | Public | Receive payload and QR for own profile |
+| `POST` | `/v1/payment-request` | Public | Create a multi-rail request link and QR |
+| `POST` | `/v1/payment-request/prepare` | Bearer | Verify the signed DNS profile and prepare exact instructions |
+| `POST` | `/v1/payment-request/compare` | Bearer | Match payer estimates to prepared instructions |
+| `POST` | `/v1/payment-request/confirm` | Bearer | Revalidate the selection and return the wallet instruction |
 | `POST` | `/v1/dns/resolve` | Public | Resolve a BIP-353 name (local DNSSEC) |
 | `POST` | `/v1/p2p/resolve` | Bearer | Resolve a P2P candidate (EXPERIMENTAL) |
 
@@ -555,6 +559,10 @@ The command reads the profile's receive handoff from the daemon on loopback
 (default port 9737) and prints a scannable QR. Use `--json` to retrieve the
 payment URI and rail. The payer scans the QR with a wallet that supports the
 encoded payment method.
+
+For the dashboard's multi-rail QR, use **Create SatsPath request** or run
+`satspath receive 1000 --request`. See [multi-rail payment requests](multirail-payment-requests.md)
+for DNS publication, importing wallet quotes and the confirmation flow.
 
 For a BOLT12 receive offer, configure `bolt12_offer` and send `rail: "bolt12"`
 to `/v1/receive` without `amount_sats`. The daemon checks the network and expiry

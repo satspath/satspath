@@ -11,6 +11,7 @@ use crate::handlers::{
         list_notifications_handler, mark_all_notifications_read_handler,
         mark_notification_read_handler,
     },
+    payment_request,
     profile::{
         attach_method_proof, attach_method_proof_with_page, create_challenge,
         fetch_lightning_method_proof_page, profile_response, recover_profile_key,
@@ -49,7 +50,14 @@ pub(crate) fn route_template(path: &str) -> &'static str {
         "/v2/health" => "/v2/health",
         "/v1/dashboard/auth" => "/v1/dashboard/auth",
         "/dashboard-auth.mjs" => "/dashboard-auth.mjs",
+        "/payment-request.mjs" => "/payment-request.mjs",
+        "/jsqr.js" => "/jsqr.js",
+        "/jsqr.LICENSE" => "/jsqr.LICENSE",
         "/v1/diagnostics/rate_limit" => "/v1/diagnostics/rate_limit",
+        "/v1/payment-request" => "/v1/payment-request",
+        "/v1/payment-request/prepare" => "/v1/payment-request/prepare",
+        "/v1/payment-request/compare" => "/v1/payment-request/compare",
+        "/v1/payment-request/confirm" => "/v1/payment-request/confirm",
         "/v1/receive" => "/v1/receive",
         "/v1/send" => "/v1/send",
         "/v1/broadcast" => "/v1/broadcast",
@@ -96,6 +104,15 @@ pub(crate) fn route_template(path: &str) -> &'static str {
         p if p.starts_with("/v1/claim/") => "/v1/claim/:id",
         p if p.starts_with("/v1/invites/") => "/v1/invites/:id",
         _ => "other",
+    }
+}
+
+fn payment_request_result<T: serde::Serialize>(
+    result: Result<T>,
+) -> tiny_http::Response<std::io::Cursor<Vec<u8>>> {
+    match result {
+        Ok(value) => json_response(StatusCode(200), &value),
+        Err(error) => json_error(StatusCode(400), anyhow::anyhow!("{error:#}")),
     }
 }
 
@@ -210,6 +227,7 @@ pub(crate) async fn handle_request(mut request: Request, state: &AppState) -> Re
 
     let is_mutation = !matches!(method, Method::Get | Method::Head | Method::Options);
     let is_public_mutation = path == "/v1/receive"
+        || path == "/v1/payment-request"
         || path == "/v1/dns/resolve"
         || path == "/v1/transparency/verify/inclusion"
         || path == "/v1/transparency/verify/catena"
@@ -237,6 +255,11 @@ pub(crate) async fn handle_request(mut request: Request, state: &AppState) -> Re
         (Method::Options, _) => empty_response(StatusCode(204)),
         (Method::Get, "/") | (Method::Get, "/claim") => html_response(INDEX_HTML),
         (Method::Get, "/dashboard-auth.mjs") => crate::ui::dashboard_auth_script(),
+        (Method::Get, "/payment-request.mjs") => crate::ui::script_response(include_bytes!("payment-request.mjs")),
+        (Method::Get, "/jsqr.js") => crate::ui::script_response(include_bytes!("vendor/jsqr.min.js")),
+        (Method::Get, "/jsqr.LICENSE") => crate::http::text_response(
+            StatusCode(200), include_str!("vendor/jsqr.LICENSE").to_owned(), "text/plain; charset=utf-8",
+        ),
         // Reuses the fail-closed mutation guard above. No token or cookie is returned.
         (Method::Post, "/v1/dashboard/auth") => json_response(
             StatusCode(200),
@@ -245,6 +268,22 @@ pub(crate) async fn handle_request(mut request: Request, state: &AppState) -> Re
         (Method::Get, "/v1/diagnostics/rate_limit") => {
             json_response(StatusCode(200), &state.rate_limiter.stats())
         }
+        (Method::Post, "/v1/payment-request") => match read_json(&mut request, state) {
+            Ok(body) => payment_request_result(payment_request::create_request(state, body)),
+            Err(e) => handle_read_error(e),
+        },
+        (Method::Post, "/v1/payment-request/prepare") => match read_json(&mut request, state) {
+            Ok(body) => payment_request_result(payment_request::prepare_request(state, body).await),
+            Err(e) => handle_read_error(e),
+        },
+        (Method::Post, "/v1/payment-request/compare") => match read_json(&mut request, state) {
+            Ok(body) => payment_request_result(payment_request::compare_request(state, body).await),
+            Err(e) => handle_read_error(e),
+        },
+        (Method::Post, "/v1/payment-request/confirm") => match read_json(&mut request, state) {
+            Ok(body) => payment_request_result(payment_request::confirm_request(state, body).await),
+            Err(e) => handle_read_error(e),
+        },
         (Method::Post, "/v1/receive") => match read_json::<ReceiveRequest>(&mut request, state) {
             Ok(body) => json_result(StatusCode(200), receive_view(state, body)),
             Err(e) => handle_read_error(e),

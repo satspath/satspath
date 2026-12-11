@@ -9,6 +9,16 @@ pub enum PaymentRail {
     Ark,
 }
 
+impl PaymentRail {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Onchain => "onchain",
+            Self::Lightning => "lightning",
+            Self::Ark => "ark",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RouteCandidate {
     pub rail: PaymentRail,

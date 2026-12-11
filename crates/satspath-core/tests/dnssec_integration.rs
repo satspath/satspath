@@ -2276,3 +2276,65 @@ async fn dot_conceals_the_question_on_the_wire_and_requeries_after_expiry() {
     wire_task.abort();
     tls_task.abort();
 }
+
+#[tokio::test]
+async fn payment_request_profile_requires_valid_dnssec_and_current_signed_profile() {
+    let now = chrono::Utc::now().timestamp() as u32;
+    let kp = generate_identity_keypair();
+    let mut profile: PaymentProfile = serde_json::from_value(serde_json::json!({
+        "alias": "rodrigo@satspath.dev",
+        "identity_pubkey": kp.public_key.to_string(),
+        "updated_at": now - 60,
+        "expires_at": now + 600,
+        "methods": []
+    }))
+    .unwrap();
+    let mut server = mockito::Server::new_async().await;
+    let signed = sign_profile(profile.clone(), &kp.secret_key).unwrap();
+    let valid = server
+        .mock("GET", "/valid")
+        .with_body(serde_json::to_string(&signed).unwrap())
+        .create_async()
+        .await;
+    profile.expires_at = Some(i64::from(now) - 10);
+    let expired = sign_profile(profile, &kp.secret_key).unwrap();
+    let expired_mock = server
+        .mock("GET", "/expired")
+        .with_body(serde_json::to_string(&expired).unwrap())
+        .create_async()
+        .await;
+    for (path, dns_expired) in [("valid", false), ("valid", true), ("expired", false)] {
+        let profile_url = format!("{}/{path}", server.url());
+        let uri = format!("bitcoin:?sp-profile={profile_url}");
+        let fixture = if dns_expired {
+            SignedDnssecFixture::build_expired(&uri, now)
+        } else {
+            SignedDnssecFixture::build_at(&uri, now)
+        };
+        let dns = HickoryDnssecTxtResolver::with_dns_handle_and_clock(
+            InProcessAuthoritativeDnssecServer::from_fixture(&fixture),
+            fixture.trust_anchor.clone(),
+            move || now,
+        );
+        let home = tempfile::tempdir().unwrap();
+        let resolver = Bip353Resolver::with_dns_resolver(Arc::new(dns), home.path())
+            .with_allow_private_profile_url(true);
+        let result = resolver
+            .resolve_profile_with_dns_expiry("rodrigo@satspath.dev")
+            .await;
+        if dns_expired {
+            assert!(result.is_err());
+        } else if path == "expired" {
+            assert!(result.unwrap_err().to_string().contains("expired"));
+        } else {
+            let (profile, dns_expiry) = result.unwrap();
+            assert_eq!(
+                profile.profile.identity_pubkey,
+                signed.profile.identity_pubkey
+            );
+            assert!(dns_expiry > u64::from(now));
+        }
+    }
+    valid.assert_async().await;
+    expired_mock.assert_async().await;
+}

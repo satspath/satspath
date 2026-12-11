@@ -2,6 +2,7 @@
 
 pub(crate) mod claim;
 pub(crate) mod onboarding;
+pub(crate) mod payment_request;
 pub(crate) mod profile;
 pub(crate) mod quote;
 pub(crate) mod resolve;

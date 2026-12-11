@@ -172,6 +172,7 @@ async fn run() -> Result<()> {
     let rate_limiter = Arc::new(rate_limit::RateLimiter::new(rate_limiter_config));
 
     let state = AppState {
+        payment_drafts: Default::default(),
         #[cfg(test)]
         alias_test_client: None,
         p2p: p2p::Bridge::new(cli.p2p),
@@ -261,6 +262,7 @@ mod tests {
 
     fn test_state(home: &Path) -> AppState {
         AppState {
+            payment_drafts: Default::default(),
             alias_test_client: None,
             p2p: crate::p2p::Bridge::new(false),
             home: home.to_owned(),
@@ -1616,6 +1618,7 @@ mod tests {
         };
         let addr = server.server_addr().to_ip().unwrap();
         let state = Arc::new(AppState {
+            payment_drafts: Default::default(),
             alias_test_client: None,
             p2p: crate::p2p::Bridge::new(false),
             home,

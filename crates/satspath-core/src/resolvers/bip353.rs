@@ -1304,6 +1304,51 @@ impl Bip353Resolver {
         let now = chrono::Utc::now().timestamp();
         resolve_bip353_with(self.dns.as_ref(), name, DnssecPolicy::Strict, now).await
     }
+
+    /// Resolve a signed BIP-353 profile and return the expiry of the DNSSEC evidence.
+    /// Applies the same continuity policy as the ProfileResolver implementation.
+    pub async fn resolve_profile_with_dns_expiry(
+        &self,
+        alias: &str,
+    ) -> Result<(SignedPaymentProfile, u64)> {
+        let name = parse_bip353_name(alias)?;
+        super::continuity::check_revocation(
+            &self.continuity_dir,
+            &format!("{}@{}", name.user, name.domain),
+        )?;
+        let resolution = self.resolve_instruction(alias).await?;
+        let signed = profile_from_instruction(&resolution, self.allow_private_profile_url).await?;
+        let now = chrono::Utc::now().timestamp();
+        resolution.require_fresh_dnssec_at(now)?;
+        if signed
+            .profile
+            .expires_at
+            .is_some_and(|expiry| expiry <= now)
+        {
+            return Err(SatsPathError::RegistryError(
+                "Signed payment profile expired".into(),
+            ));
+        }
+        let expiry = resolution
+            .expires_at()
+            .and_then(|expiry| u64::try_from(expiry).ok())
+            .ok_or_else(|| SatsPathError::Bip353("DNS evidence expiry unavailable".into()))?;
+        self.accept_resolved_profile(&signed)?;
+        Ok((signed, expiry))
+    }
+
+    fn accept_resolved_profile(&self, signed: &SignedPaymentProfile) -> Result<()> {
+        if signed.profile.revoked {
+            if super::continuity::has_pin(&self.continuity_dir, &signed.profile.alias)? {
+                super::continuity::accept_profile(&self.continuity_dir, signed)?;
+            }
+            return Err(SatsPathError::RegistryError(format!(
+                "Alias {} has been revoked",
+                signed.profile.alias
+            )));
+        }
+        super::continuity::accept_profile(&self.continuity_dir, signed)
+    }
 }
 
 #[async_trait]
@@ -1349,6 +1394,13 @@ pub async fn resolve_alias_with_allow_private(
         Err(err) => return Err(err),
     };
 
+    profile_from_instruction(&resolution, allow_private).await
+}
+
+async fn profile_from_instruction(
+    resolution: &Bip353Resolution,
+    allow_private: bool,
+) -> Result<SignedPaymentProfile> {
     let parsed = crate::bip321::parse_bip321(&resolution.bitcoin_uri)?;
     if let Some(profile_url) = parsed.sp_profile {
         #[cfg(feature = "std")]
@@ -1373,7 +1425,7 @@ pub async fn resolve_alias_with_allow_private(
                 }
             }
 
-            if crate::bip353::verify_bip353_ownership(&resolution, &signed)? {
+            if crate::bip353::verify_bip353_ownership(resolution, &signed)? {
                 return Ok(signed);
             }
             return Err(SatsPathError::OwnershipProofInvalid(
@@ -1399,16 +1451,7 @@ impl ProfileResolver for Bip353Resolver {
     /// Alias, DNS, profile validation, transition, and storage errors propagate.
     async fn resolve_alias(&self, alias: &str) -> Result<SignedPaymentProfile> {
         let signed = self.resolve_for_chain(alias).await?;
-        if signed.profile.revoked {
-            if super::continuity::has_pin(&self.continuity_dir, &signed.profile.alias)? {
-                super::continuity::accept_profile(&self.continuity_dir, &signed)?;
-            }
-            return Err(SatsPathError::RegistryError(format!(
-                "Alias {} has been revoked",
-                signed.profile.alias
-            )));
-        }
-        super::continuity::accept_profile(&self.continuity_dir, &signed)?;
+        self.accept_resolved_profile(&signed)?;
         Ok(signed)
     }
 

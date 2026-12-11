@@ -9,7 +9,11 @@ use crate::http::cors_origin_header;
 pub(crate) const INDEX_HTML: &str = include_str!("index.html");
 
 pub(crate) fn dashboard_auth_script() -> Response<std::io::Cursor<Vec<u8>>> {
-    Response::from_data(include_bytes!("dashboard-auth.mjs").to_vec())
+    script_response(include_bytes!("dashboard-auth.mjs"))
+}
+
+pub(crate) fn script_response(bytes: &[u8]) -> Response<std::io::Cursor<Vec<u8>>> {
+    Response::from_data(bytes.to_vec())
         .with_header(
             Header::from_bytes("Content-Type", "text/javascript; charset=utf-8")
                 .expect("static header"),

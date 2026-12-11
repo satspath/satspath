@@ -8,11 +8,13 @@ pub mod bolt12;
 #[cfg(feature = "std")]
 pub mod bolt12_dns_handoff;
 pub mod direct_fees;
+pub mod fee_book;
 pub mod fees;
 pub mod handoff;
 pub mod key_rotation;
 pub mod lightning;
 pub mod onchain;
+pub mod payment_request;
 pub mod priority;
 pub mod quote_response;
 pub mod router;

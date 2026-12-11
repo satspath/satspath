@@ -10,7 +10,8 @@ use satspath_core::{
     bip353::parse_bip353_name,
     ownership::VerificationStatus,
     privacy::canonical_identifier,
-    Bip353Resolution, BitcoinNetwork, PaymentMethod, ProfileResolver, SignedPaymentProfile,
+    Bip353Resolution, Bip353Resolver, BitcoinNetwork, PaymentMethod, ProfileResolver,
+    SignedPaymentProfile,
 };
 use serde::{Deserialize, Serialize};
 
@@ -19,7 +20,7 @@ use crate::{
     ark_receive::{ark_handoff_from_bip353, build_qr_payload_with_ark_asp, decode_ark_address},
     handoff::{fmt_btc, validate_payload_at},
     lightning::{fetch_verified_method_invoice, verified_method_descriptors},
-    QuoteRecipient, QuoteResponse, SenderCapabilities,
+    PaymentRail, QuoteRecipient, QuoteResponse, SenderCapabilities,
 };
 
 pub struct AliasHandoffRequest<'a> {
@@ -30,7 +31,7 @@ pub struct AliasHandoffRequest<'a> {
     pub sender_ark_operator: Option<XOnlyPublicKey>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ResolvedHandoffs {
     pub recipient: String,
     pub network: String,
@@ -39,7 +40,7 @@ pub struct ResolvedHandoffs {
     pub rejected: Vec<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ResolvedHandoff {
     pub handoff: QuoteResponse,
     pub expires_at: Option<u64>,
@@ -261,18 +262,51 @@ pub async fn resolve_profile_handoffs(
     request.validate()?;
     satspath_core::validation::validate_compressed_pubkey(identity_pin)?;
     let signed = resolver.resolve_alias(request.recipient).await?;
-    prepare_profile_handoffs(request, &signed, identity_pin).await
+    prepare_profile_handoffs(request, &signed, identity_pin, None, None).await
+}
+
+fn method_rail(method: &PaymentMethod) -> PaymentRail {
+    match method {
+        PaymentMethod::Onchain { .. } => PaymentRail::Onchain,
+        PaymentMethod::Lightning { .. } | PaymentMethod::Bolt12(_) => PaymentRail::Lightning,
+        PaymentMethod::Ark { .. } => PaymentRail::Ark,
+    }
+}
+
+/// Prepare direct routes from a DNSSEC-authenticated signed profile. A refresh
+/// only revalidates previous instructions, including the exact BOLT11 invoices.
+pub async fn resolve_signed_dns_handoffs(
+    resolver: &Bip353Resolver,
+    request: &AliasHandoffRequest<'_>,
+    previous: Option<&ResolvedHandoffs>,
+) -> Result<ResolvedHandoffs> {
+    request.validate()?;
+    let (signed, dns_expiry) = resolver
+        .resolve_profile_with_dns_expiry(request.recipient)
+        .await?;
+    prepare_profile_handoffs(
+        request,
+        &signed,
+        &signed.profile.identity_pubkey,
+        Some(dns_expiry),
+        previous,
+    )
+    .await
 }
 
 async fn prepare_profile_handoffs(
     request: &AliasHandoffRequest<'_>,
     signed: &SignedPaymentProfile,
     identity_pin: &str,
+    dns_expiry: Option<u64>,
+    previous: Option<&ResolvedHandoffs>,
 ) -> Result<ResolvedHandoffs> {
     let (_, _, ark_network) = request.validate()?;
     let profile = &signed.profile;
+    let dns_profile = dns_expiry.is_some();
     ensure!(
-        canonical_identifier(&profile.alias) == canonical_identifier(request.recipient)
+        canonical_identifier(profile.alias.trim().trim_start_matches('₿'))
+            == canonical_identifier(request.recipient)
             && profile.identity_pubkey.eq_ignore_ascii_case(identity_pin),
         "profile does not match the requested alias and identity pin"
     );
@@ -285,20 +319,56 @@ async fn prepare_profile_handoffs(
     satspath_core::validation::validate_public_profile(profile)?;
     let allowed = verified_method_descriptors(signed).await;
     let recipient = QuoteRecipient {
-        alias: profile.alias.clone(),
+        alias: if dns_profile {
+            request.recipient.to_owned()
+        } else {
+            profile.alias.clone()
+        },
         verified: true,
         profile_signature_verified: true,
         identifier_verified: true,
-        identifier_verification: "pinned-profile".into(),
+        identifier_verification: if dns_profile {
+            "dnssec-signed-profile"
+        } else {
+            "pinned-profile"
+        }
+        .into(),
         fingerprint: Some(satspath_core::crypto::fingerprint_pubkey(identity_pin)?),
     };
     let mut bundle = request.bundle();
+    if dns_profile {
+        for rail in [
+            PaymentRail::Onchain,
+            PaymentRail::Lightning,
+            PaymentRail::Ark,
+        ] {
+            if !profile
+                .methods
+                .iter()
+                .any(|method| method_rail(method) == rail)
+            {
+                bundle
+                    .rejected
+                    .push(format!("{}: recipient has no method", rail.as_str()));
+            }
+        }
+    }
     for method in &profile.methods {
+        let rail = method_rail(method).as_str();
         let descriptor = method.ownership_descriptor();
         if !allowed.contains(&descriptor) {
+            if dns_profile {
+                bundle
+                    .rejected
+                    .push(format!("{rail}: missing or invalid method proof"));
+            }
             continue;
         }
-        let mut expires_at = profile.expires_at;
+        let mut expires_at = profile
+            .expires_at
+            .into_iter()
+            .chain(dns_expiry.map(|v| v as i64))
+            .min();
         if let Some(verification) = profile
             .method_verifications
             .iter()
@@ -311,10 +381,43 @@ async fn prepare_profile_handoffs(
             } = verification.status
             {
                 if verified_at > now() as i64 {
+                    if dns_profile {
+                        bundle
+                            .rejected
+                            .push(format!("{rail}: method proof is not valid yet"));
+                    }
                     continue;
                 }
                 expires_at = expires_at.into_iter().chain(proof_expiry).min();
             }
+        }
+
+        let old = previous.and_then(|bundle| {
+            bundle
+                .candidates
+                .iter()
+                .find_map(|candidate| match &candidate.handoff {
+                    QuoteResponse::Ok {
+                        recipient: old_recipient,
+                        selected_method,
+                        qr,
+                        ..
+                    } if old_recipient.fingerprint == recipient.fingerprint
+                        && selected_method == method =>
+                    {
+                        Some((qr.as_str(), candidate.expires_at))
+                    }
+                    _ => None,
+                })
+        });
+        if previous.is_some() && old.is_none() {
+            bundle
+                .rejected
+                .push(format!("{rail}: payment instruction changed"));
+            continue;
+        }
+        if let Some((_, expiry)) = old {
+            expires_at = expires_at.into_iter().chain(expiry.map(|v| v as i64)).min();
         }
         let result = match method {
             PaymentMethod::Onchain {
@@ -323,16 +426,31 @@ async fn prepare_profile_handoffs(
             } if request.sender.has_onchain => {
                 crate::build_qr_payload(method, request.amount_sats).map_err(anyhow::Error::from)
             }
-            PaymentMethod::Lightning { .. } if request.sender.has_lightning => {
-                fetch_verified_method_invoice(method, request.amount_sats, request.network).await
-            }
+            PaymentMethod::Onchain { .. } if dns_profile && request.sender.has_onchain => Err(
+                anyhow::anyhow!("this route requires Silent Payments support"),
+            ),
+            PaymentMethod::Lightning { .. } if request.sender.has_lightning => match old {
+                Some((invoice, _)) => Ok(invoice.to_owned()),
+                None => {
+                    fetch_verified_method_invoice(method, request.amount_sats, request.network)
+                        .await
+                }
+            },
             PaymentMethod::Ark {
                 server,
+                opaque_uri: Some(address),
                 expires_at: method_expiry,
                 ..
-            } if request.sender.ark_server.as_deref() == Some(server) => {
+            } if request.sender.ark_server.as_deref() == Some(server)
+                || (dns_profile && request.sender.ark_server.is_some()) =>
+            {
                 expires_at = expires_at.into_iter().chain(*method_expiry).min();
                 async {
+                    let (_, operator, _) = decode_ark_address(address)?;
+                    ensure!(
+                        Some(operator) == request.sender_ark_operator,
+                        "payer and receiver use different Ark operators"
+                    );
                     let (discovery, _) = discover_ark(request, server, ark_network).await?;
                     build_qr_payload_with_ark_asp(
                         method,
@@ -343,19 +461,26 @@ async fn prepare_profile_handoffs(
                 }
                 .await
             }
+            _ if dns_profile => Err(anyhow::anyhow!("payer wallet does not support this rail")),
             _ => continue,
         };
         record(
             &mut bundle,
-            result.and_then(|payload| {
-                candidate(
-                    request,
-                    &recipient,
-                    method.clone(),
-                    payload,
-                    expires_at.map(|expiry| expiry.max(0) as u64),
-                )
-            }),
+            result
+                .and_then(|payload| {
+                    ensure!(
+                        old.is_none_or(|(qr, _)| qr == payload),
+                        "payment instruction changed"
+                    );
+                    candidate(
+                        request,
+                        &recipient,
+                        method.clone(),
+                        payload,
+                        expires_at.map(|expiry| expiry.max(0) as u64),
+                    )
+                })
+                .with_context(|| rail.to_string()),
         );
     }
     Ok(bundle)
@@ -417,10 +542,12 @@ mod tests {
             sender: &sender,
             sender_ark_operator: None,
         };
-        assert!(prepare_profile_handoffs(&request, &signed, &wrong_pin)
-            .await
-            .is_err());
-        let result = prepare_profile_handoffs(&request, &signed, &pin)
+        assert!(
+            prepare_profile_handoffs(&request, &signed, &wrong_pin, None, None)
+                .await
+                .is_err()
+        );
+        let result = prepare_profile_handoffs(&request, &signed, &pin, None, None)
             .await
             .unwrap();
         assert_eq!(result.candidates.len(), 1);
@@ -429,8 +556,34 @@ mod tests {
             matches!(&result.candidates[0].handoff, QuoteResponse::Ok { qr, .. }
             if qr == &format!("bitcoin:{address}?amount=0.00001000"))
         );
+        let dns_expiry = now() + 120;
+        let original = prepare_profile_handoffs(&request, &signed, &pin, Some(dns_expiry), None)
+            .await
+            .unwrap();
+        assert_eq!(original.candidates[0].expires_at, Some(dns_expiry));
+        let refreshed = prepare_profile_handoffs(
+            &request,
+            &signed,
+            &pin,
+            Some(dns_expiry + 100),
+            Some(&original),
+        )
+        .await
+        .unwrap();
+        assert_eq!(refreshed.candidates[0].expires_at, Some(dns_expiry));
+        let sender_without_onchain = SenderCapabilities::default();
+        request.sender = &sender_without_onchain;
+        let no_common = prepare_profile_handoffs(&request, &signed, &pin, Some(dns_expiry), None)
+            .await
+            .unwrap();
+        assert!(no_common.candidates.is_empty());
+        assert!(no_common
+            .rejected
+            .iter()
+            .any(|reason| reason.contains("payer wallet does not support")));
+        request.sender = &sender;
         request.network = "bitcoin";
-        let wrong_network = prepare_profile_handoffs(&request, &signed, &pin)
+        let wrong_network = prepare_profile_handoffs(&request, &signed, &pin, None, None)
             .await
             .unwrap();
         assert!(wrong_network.candidates.is_empty());

@@ -103,6 +103,7 @@ pub(crate) struct WalletState {
 
 #[derive(Clone)]
 pub(crate) struct AppState {
+    pub(crate) payment_drafts: crate::handlers::payment_request::PaymentDrafts,
     /// Test-only TLS trust/connection fixture; no runtime flag can enable this.
     #[cfg(test)]
     pub(crate) alias_test_client: Option<reqwest::Client>,
