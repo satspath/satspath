@@ -698,6 +698,24 @@ mod tests {
 
     /// Verifies parsing a BIP-353 name with a leading `₿` prefix.
     #[test]
+    fn readiness_bip353_does_not_render_unicode_lookalikes() {
+        for alias in [
+            "аlice@example.com", // Cyrillic a
+            "alice@exаmple.com",
+            "ali\u{200b}ce@example.com",
+            "alice@example.com\u{200d}",
+        ] {
+            assert!(parse_bip353_name(alias).is_err(), "{alias:?}");
+        }
+        let parsed = parse_bip353_name("  Alice@XN--E1AFMKFD.COM  ").unwrap();
+        assert_eq!(parsed.display, "₿Alice@XN--E1AFMKFD.COM");
+        assert_eq!(
+            parsed.dns_name.to_ascii_lowercase(),
+            "alice.user._bitcoin-payment.xn--e1afmkfd.com"
+        );
+    }
+
+    #[test]
     fn parses_name_with_bitcoin_prefix() {
         let n = parse_bip353_name("₿rodrigo@satspath.dev").unwrap();
         assert_eq!(n.user, "rodrigo");

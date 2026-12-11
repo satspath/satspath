@@ -805,3 +805,133 @@ fn receipt_validation_and_asp_url_normalization() {
         .validate_endpoint("https://127.0.0.1/v1/info")
         .is_err());
 }
+
+#[tokio::test]
+async fn readiness_ark_discovery_failure_or_rotation_cannot_prepare_a_handoff() {
+    use bech32::ToBase32;
+    use bitcoin::secp256k1::PublicKey;
+    use satspath_core::{
+        bip353::{parse_bip353_name, Bip353Resolution},
+        sdk_handoff::{HandoffRail, HandoffRequest},
+    };
+
+    let mut server = mockito::Server::new_async().await;
+    let client = LiveArkAspClient::new_for_test(server.url(), ArkNetwork::Mutinynet);
+    let outage = server
+        .mock("GET", "/v1/info")
+        .with_status(503)
+        .create_async()
+        .await;
+    assert!(client
+        .get_asp_discovery()
+        .await
+        .unwrap_err()
+        .to_string()
+        .contains("503"));
+    outage.assert_async().await;
+    outage.remove_async().await;
+
+    let operator: PublicKey = ASP_PUBKEY.parse().unwrap();
+    let receiver: PublicKey = RECEIVER_PUBKEY.parse().unwrap();
+    let bytes = [
+        vec![0],
+        operator.x_only_public_key().0.serialize().to_vec(),
+        receiver.x_only_public_key().0.serialize().to_vec(),
+    ]
+    .concat();
+    let address = bech32::encode("tark", bytes.to_base32(), bech32::Variant::Bech32m).unwrap();
+    let now = chrono::Utc::now().timestamp();
+    let request = HandoffRequest {
+        alias: "rail-test@example.com".into(),
+        amount_sats: 1_000,
+        network: ArkNetwork::Mutinynet,
+        rail: HandoffRail::Ark,
+    };
+    let resolution = Bip353Resolution {
+        name: parse_bip353_name(&request.alias).unwrap(),
+        bitcoin_uri: format!("bitcoin:?ark={address}"),
+        dnssec_validated: true,
+        ttl_seconds: Some(60),
+        resolved_at: now,
+        warnings: vec![],
+    };
+    let prepare = |request: &HandoffRequest<ArkNetwork>, discovery: &ArkAspDiscovery| {
+        crate::sdk_ark::prepare_ark_dns_handoff_at(request, &resolution, discovery, operator, now)
+    };
+
+    let mut wire = arkd_info();
+    wire["network"] = serde_json::json!("mutinynet");
+    let initial = server
+        .mock("GET", "/v1/info")
+        .with_body(wire.to_string())
+        .create_async()
+        .await;
+    let first = client.get_asp_discovery().await.unwrap();
+    assert!(prepare(&request, &first).is_ok());
+    assert!(prepare(
+        &HandoffRequest {
+            network: ArkNetwork::Bitcoin,
+            ..request.clone()
+        },
+        &first
+    )
+    .is_err());
+    initial.assert_async().await;
+    initial.remove_async().await;
+
+    wire["fees"]["intentFee"]["offchainOutput"] = serde_json::json!("amount * 0.002");
+    wire["vtxoMinAmount"] = serde_json::json!(1001);
+    let updated = server
+        .mock("GET", "/v1/info")
+        .with_body(wire.to_string())
+        .create_async()
+        .await;
+    let changed = client.get_asp_discovery().await.unwrap();
+    assert!(changed
+        .info
+        .estimate_transfer_fee(request.amount_sats)
+        .is_err());
+    assert!(
+        prepare(&request, &changed).is_err(),
+        "new minimum must be enforced"
+    );
+    updated.assert_async().await;
+    updated.remove_async().await;
+
+    wire["vtxoMinAmount"] = serde_json::json!(1);
+    wire["signerPubkey"] = serde_json::json!(RECEIVER_PUBKEY);
+    let rotated = server
+        .mock("GET", "/v1/info")
+        .with_body(wire.to_string())
+        .create_async()
+        .await;
+    let changed = client.get_asp_discovery().await.unwrap();
+    assert!(
+        prepare(&request, &changed).is_err(),
+        "rotated key must fail the original pin"
+    );
+    rotated.assert_async().await;
+}
+
+#[tokio::test]
+async fn readiness_ark_discovery_times_out_waiting_for_response() {
+    use std::time::Duration;
+    use tokio::{io::AsyncReadExt, net::TcpListener, time::timeout};
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = listener.local_addr().unwrap();
+    let responder = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        socket.read_exact(&mut [0; 1]).await.unwrap();
+        std::future::pending::<()>().await;
+    });
+    let client = LiveArkAspClient::new_for_test(format!("http://{endpoint}"), ArkNetwork::Signet);
+    let failure = timeout(Duration::from_secs(13), client.get_asp_discovery())
+        .await
+        .expect("the ASP client must enforce its own deadline")
+        .unwrap_err();
+    assert!(failure.chain().any(|cause| cause
+        .downcast_ref::<reqwest::Error>()
+        .is_some_and(reqwest::Error::is_timeout)));
+    responder.abort();
+}

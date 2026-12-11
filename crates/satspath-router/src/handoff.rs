@@ -519,6 +519,156 @@ mod tests {
     }
 
     #[test]
+    fn readiness_network_matrix_rejects_mainnet_and_test_crossovers() {
+        let networks = [
+            (
+                "mainnet",
+                Network::Bitcoin,
+                BitcoinNetwork::Mainnet,
+                Currency::Bitcoin,
+            ),
+            (
+                "testnet",
+                Network::Testnet,
+                BitcoinNetwork::Testnet,
+                Currency::BitcoinTestnet,
+            ),
+            (
+                "signet",
+                Network::Signet,
+                BitcoinNetwork::Signet,
+                Currency::Signet,
+            ),
+            (
+                "regtest",
+                Network::Regtest,
+                BitcoinNetwork::Regtest,
+                Currency::Regtest,
+            ),
+        ];
+        let [scan, spend] = [
+            SecretKey::from_slice(&[2; 32]).unwrap(),
+            SecretKey::from_slice(&[3; 32]).unwrap(),
+        ]
+        .map(|key| secp256k1::PublicKey::from_secret_key(&Secp256k1::new(), &key));
+        for &(origin, network, _, ref currency) in &networks {
+            let address = segwit_address(network);
+            let sp = crate::silent_payments::create_silent_payment_address_for_network(
+                &scan, &spend, network,
+            )
+            .unwrap();
+            let (invoice, payee) = invoice(currency.clone(), Some(21_000_000), false);
+            let lightning = PaymentMethod::Lightning {
+                label: "Lightning".into(),
+                lightning_address: Some("alice@example.com".into()),
+                lnurl: None,
+                bolt12: None,
+                receiver_pubkey: Some(payee),
+            };
+            for &(destination, _, declared_network, _) in &networks {
+                // Use the expected declaration so the test exercises the payload
+                // encoding itself and not just the method's declared network.
+                let mut bitcoin = onchain(&address);
+                let PaymentMethod::Onchain { network, .. } = &mut bitcoin else {
+                    unreachable!()
+                };
+                *network = declared_network;
+                let mut silent = bitcoin.clone();
+                let PaymentMethod::Onchain {
+                    address: path,
+                    silent_payment_pubkey,
+                    ..
+                } = &mut silent
+                else {
+                    unreachable!()
+                };
+                *path = None;
+                *silent_payment_pubkey = Some(sp.clone());
+                let is_expected = origin == destination;
+                assert_eq!(
+                    validate_payload(
+                        &bitcoin,
+                        &format!("bitcoin:{address}?amount=0.00021000"),
+                        destination,
+                        Some(21_000)
+                    )
+                    .is_ok(),
+                    is_expected
+                        || matches!(
+                            (origin, destination),
+                            ("testnet", "signet") | ("signet", "testnet")
+                        ),
+                    "on-chain {origin} -> {destination}",
+                );
+                assert_eq!(
+                    validate_payload(
+                        &silent,
+                        &format!("bitcoin:?sp={sp}&amount=0.00021000"),
+                        destination,
+                        Some(21_000)
+                    )
+                    .is_ok(),
+                    is_expected
+                        || matches!(
+                            (origin, destination),
+                            ("testnet", "signet") | ("signet", "testnet")
+                        ),
+                    "silent payment {origin} -> {destination}",
+                );
+                assert_eq!(
+                    validate_payload(&lightning, &invoice, destination, Some(21_000)).is_ok(),
+                    is_expected,
+                    "BOLT11 {origin} -> {destination}",
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn readiness_uri_amount_and_embedded_invoice_must_agree() {
+        use satspath_core::bip321::parse_bip321;
+
+        let (exact, _) = invoice(Currency::Bitcoin, Some(21_000_000), false);
+        let (different, _) = invoice(Currency::Bitcoin, Some(21_001_000), false);
+        let (amountless, _) = invoice(Currency::Bitcoin, None, false);
+        let now = exact
+            .parse::<Bolt11Invoice>()
+            .unwrap()
+            .duration_since_epoch()
+            .as_secs();
+        for (invoice, valid) in [(exact, true), (different, false), (amountless, false)] {
+            let uri = parse_bip321(&format!("bitcoin:?amount=0.00021000&lightning={invoice}"))
+                .expect("the outer URI and embedded invoice are syntactically valid");
+            assert_eq!(
+                uri.validate_handoff(21_000, Network::Bitcoin, now).is_ok(),
+                valid
+            );
+            assert!(uri.validate_handoff(21_001, Network::Bitcoin, now).is_err());
+        }
+    }
+
+    #[test]
+    fn readiness_expiring_invoice_is_accepted_only_before_exact_expiry() {
+        let (wire, payee) = invoice(Currency::Bitcoin, Some(21_000_000), false);
+        let end = wire
+            .parse::<Bolt11Invoice>()
+            .unwrap()
+            .expires_at()
+            .unwrap()
+            .as_secs();
+        let method = PaymentMethod::Lightning {
+            label: "Lightning".into(),
+            lightning_address: Some("alice@example.com".into()),
+            lnurl: None,
+            bolt12: None,
+            receiver_pubkey: Some(payee),
+        };
+        assert!(validate_payload_at(&method, &wire, "mainnet", Some(21_000), end - 59).is_ok());
+        assert!(validate_payload_at(&method, &wire, "mainnet", Some(21_000), end - 1).is_ok());
+        assert!(validate_payload_at(&method, &wire, "mainnet", Some(21_000), end).is_err());
+    }
+
+    #[test]
     fn experimental_or_unbound_rails_fail_closed() {
         let silent = PaymentMethod::Onchain {
             label: "silent".into(),

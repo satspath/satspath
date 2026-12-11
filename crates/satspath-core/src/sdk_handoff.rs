@@ -387,6 +387,35 @@ mod tests {
         );
         let wrong_pin = PublicKey::from_secret_key(&secp, &owner).to_string();
         assert!(prepare_signed_profile_handoff_at(&request, &signed, &wrong_pin, 119).is_err());
+        let mut other_identity = profile.clone();
+        other_identity.identity_pubkey = wrong_pin.clone();
+        let valid_other_signature = sign_profile(other_identity, &owner).unwrap();
+        assert!(crate::crypto::verify_signed_profile(&valid_other_signature).unwrap());
+        assert!(prepare_signed_profile_handoff_at(
+            &request,
+            &valid_other_signature,
+            &identity_pubkey,
+            119
+        )
+        .is_err());
+
+        let mut changed = signed.clone();
+        changed.profile.updated_at ^= 1;
+        assert!(
+            prepare_signed_profile_handoff_at(&request, &changed, &identity_pubkey, 119).is_err()
+        );
+
+        for rail in [HandoffRail::Lightning, HandoffRail::SilentPayment] {
+            let strict = HandoffRequest {
+                rail,
+                ..request.clone()
+            };
+            assert!(matches!(
+                prepare_signed_profile_handoff_at(&strict, &signed, &identity_pubkey, 119),
+                Err(HandoffError::UnsupportedRail(actual)) if actual == rail
+            ));
+        }
+
         profile
             .method_verifications
             .push(profile.method_verifications[0].clone());

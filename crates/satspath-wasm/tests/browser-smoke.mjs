@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -9,7 +9,10 @@ import { join, resolve } from "node:path";
 const packageDir = resolve(process.argv[2] ?? "pkg/satspath-wasm");
 const chromium = process.env.CHROMIUM ?? "google-chrome";
 const signedProfileBuild = process.argv.includes("--signed-profile-handoff");
+const nativeCli = process.env.SATSPATH_NATIVE_CLI;
 const browserHome = await mkdtemp(join(tmpdir(), "satspath-browser-"));
+
+let nativeVectors = [];
 
 const html = `<!doctype html><meta charset="utf-8"><script type="module">
   const fetchLocal = window.fetch.bind(window);
@@ -38,6 +41,7 @@ const html = `<!doctype html><meta charset="utf-8"><script type="module">
     const signed = {profile, signature: sign_profile_json(JSON.stringify(profile), keys.secret_key_hex)};
     keys.free();
 
+    const dnsRequests = [];
     let externalLookups = 0;
     let remote = signed;
     let previousSuffix = false;
@@ -45,6 +49,16 @@ const html = `<!doctype html><meta charset="utf-8"><script type="module">
     window.fetch = async (input, options) => {
       const url = new URL(input instanceof Request ? input.url : input, location.href);
       if (url.origin === location.origin) return fetchLocal(input, options);
+      if (["https://cloudflare-dns.com", "https://dns.google"].includes(url.origin)) {
+        check(input instanceof Request && input.method === "POST" && url.pathname === "/dns-query" &&
+          url.search === "" && input.headers.get("content-type") === "application/dns-message",
+          "DoH must send a DNS message over HTTPS without query-string metadata");
+        check(input.redirect === "error" && input.credentials === "omit", "DoH fetch policy changed");
+        dnsRequests.push(Array.from(new Uint8Array(await input.arrayBuffer()).slice(2)));
+        return new Response(new Uint8Array(65_536), {
+          headers: { "Content-Type": "application/dns-message" },
+        });
+      }
       if (lightningFixture && url.origin === "https://example.com") {
         if (url.pathname === "/.well-known/satspath/lightning/verified-lightning") {
           return new Response(lightningFixture.proof_body);
@@ -73,6 +87,18 @@ const html = `<!doctype html><meta charset="utf-8"><script type="module">
       }
       throw new Error("unexpected network request " + url.href);
     };
+
+    for (const amount_sats of [1, 21_000]) {
+      await new Bip353Resolver().prepare_handoff_async({
+        alias, amount_sats, network: "bitcoin", rail: "onchain",
+      }).then(
+        () => { throw new Error("SDK accepted a response above the DNS packet limit"); },
+        error => check(error?.code === "DnsUnavailable", "expected oversized DoH response rejection"),
+      );
+    }
+    check(dnsRequests.length === 4 && dnsRequests.every(packet =>
+      JSON.stringify(packet) === JSON.stringify(dnsRequests[0])),
+      "amount changes must not change the DNS question or payload");
 
     const chain = new ChainResolver();
     const registry = chain.local_registry;
@@ -105,6 +131,14 @@ const html = `<!doctype html><meta charset="utf-8"><script type="module">
         error => check(error?.code === "HandoffRejected", "expected a rejected ownership proof"),
       );
       check(externalLookups === 0, "profile handoff made an unexpected HTTPS profile lookup");
+      const vectors = await (await fetchLocal("/native-readiness-vectors")).json();
+      for (const {request: candidate, paymentUri} of vectors) {
+        const sdkUri = await chain.prepare_profile_handoff_async(candidate, pin).then(
+          result => result.payment_uri,
+          () => null,
+        );
+        check(sdkUri === paymentUri, "CLI/WASM handoff parity failed");
+      }
 
       lightningFixture = await (await fetchLocal("/signed-lightning-fixture")).json();
       registry.add_profile(JSON.stringify(lightningFixture.signed));
@@ -158,6 +192,11 @@ const server = createServer(async (request, response) => {
       response.end(html);
       return;
     }
+    if (request.url === "/native-readiness-vectors") {
+      response.setHeader("Content-Type", "application/json");
+      response.end(JSON.stringify(nativeVectors));
+      return;
+    }
     const fixturePath = {
       "/signed-onchain-fixture": "sdk-signed-onchain.json",
       "/signed-lightning-fixture": "sdk-signed-lightning.json",
@@ -178,6 +217,44 @@ const server = createServer(async (request, response) => {
 
 let smokeFailed = false;
 try {
+  if (signedProfileBuild && nativeCli) {
+    const fixtureUrl = new URL("../../satspath-conformance/vectors/sdk-signed-onchain.json", import.meta.url);
+    const fixture = JSON.parse(await readFile(fixtureUrl, "utf8"));
+    const env = { ...process.env, SATSPATH_DIR: join(browserHome, "registry") };
+    const call = (args, input) => execFileSync(resolve(nativeCli), args, {
+      env, input, encoding: "utf8", timeout: 10_000, stdio: ["pipe", "pipe", "pipe"],
+    });
+    const sender = join(browserHome, "sender.json");
+    await writeFile(sender, JSON.stringify({ onchain: true, lightning: false }));
+    await mkdir(env.SATSPATH_DIR);
+    call(["import"], JSON.stringify(fixture));
+    const alias = fixture.profile.alias;
+    const requests = [
+      [alias, 1, "regtest", true],
+      [alias.toUpperCase(), 1, "regtest", true],
+      [`  ${alias.toUpperCase()}  `, 294, "regtest", true],
+      [alias, 2_100_000_000_000_000, "regtest", true],
+      [alias, 21_000, "bitcoin", false],
+      [alias, 0, "regtest", false],
+      [alias.replace("a", "\u0430"), 1, "regtest", false],
+      [alias.replace("@", "\u200b@"), 1, "regtest", false],
+    ];
+    nativeVectors = requests.map(([alias, amount_sats, network, expected]) => {
+      let paymentUri = null;
+      try {
+        const result = JSON.parse(call([
+          "resolve-direct-handoffs", sender, "--recipient", alias, "--amount-sats", String(amount_sats),
+          "--network", network, "--identity-pin", fixture.profile.identity_pubkey,
+        ]));
+        assert.ok(result.candidates.length <= 1);
+        paymentUri = result.candidates[0]?.handoff.qr ?? null;
+      } catch (error) {
+        if (expected || error.status !== 1) throw error;
+      }
+      assert.equal(paymentUri !== null, expected, `native result for ${alias}, ${network}, ${amount_sats}`);
+      return { request: { alias, amount_sats, network, rail: "onchain" }, paymentUri };
+    });
+  }
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const browser = spawn(chromium, [
@@ -222,3 +299,4 @@ try {
 }
 
 console.log("Compiled browser WASM resolved and quoted a signed profile through both transports.");
+if (nativeVectors.length) console.log(`Native CLI and WASM agreed on ${nativeVectors.length} shared handoff vectors.`);

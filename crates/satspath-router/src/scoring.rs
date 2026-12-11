@@ -380,6 +380,81 @@ mod tests {
     }
 
     #[test]
+    fn readiness_five_method_profile_has_deterministic_fee_and_privacy_selection() {
+        use bitcoin::secp256k1::PublicKey;
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/fixtures/bolt12-cln-regtest.json"))
+                .unwrap();
+        let one: PublicKey = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+            .parse()
+            .unwrap();
+        let two: PublicKey = "03c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+            .parse()
+            .unwrap();
+        let address = bitcoin::Address::p2wpkh(
+            &bitcoin::CompressedPublicKey(one),
+            bitcoin::Network::Regtest,
+        )
+        .to_string();
+        let silent = crate::silent_payments::create_silent_payment_address_for_network(
+            &one,
+            &two,
+            bitcoin::Network::Regtest,
+        )
+        .unwrap();
+        let methods = serde_json::from_value(serde_json::json!([
+            {"type":"Onchain","label":"Bitcoin","network":"Regtest","address":address},
+            {"type":"Lightning","label":"Lightning","lightning_address":"alice@example.com"},
+            {"type":"Bolt12","label":"BOLT12","network":"Regtest","offer":fixture["offer"],"issuer_pubkey":one.to_string()},
+            {"type":"Onchain","label":"Silent Payments","network":"Regtest","silent_payment_pubkey":silent},
+            {"type":"Ark","label":"Ark","server":"https://example.com","pubkey":two.to_string()},
+        ])).unwrap();
+        let profile = signed(methods);
+        let privacy = RoutePreferences {
+            prefer_privacy: true,
+            prefer_low_fee: false,
+            allow_experimental_ark: true,
+            ..RoutePreferences::default()
+        };
+        let mut fees = FeeSnapshot {
+            onchain_fastest_sat_vb: Some(1),
+            lightning_fee_sats_estimate: Some(10),
+            ..FeeSnapshot::default()
+        };
+        let first = score_routes(21_000, &profile, &fees, &privacy).unwrap();
+        assert!(matches!(
+            first.payment_pointer,
+            PaymentPointer::Bolt12Offer { .. }
+        ));
+        assert_eq!(first.alternatives.len(), 4);
+        assert_eq!(
+            score_routes(21_000, &profile, &fees, &privacy).unwrap(),
+            first
+        );
+
+        fees.lightning_fee_sats_estimate = Some(10_000);
+        let low_fee = RoutePreferences {
+            max_fee_sats: Some(200),
+            ..RoutePreferences::default()
+        };
+        assert_eq!(
+            score_routes(21_000, &profile, &fees, &low_fee)
+                .unwrap()
+                .selected
+                .rail,
+            PaymentRail::Onchain,
+        );
+        let unavailable = RoutePreferences {
+            max_fee_sats: Some(0),
+            ..low_fee
+        };
+        assert!(matches!(
+            score_routes(21_000, &profile, &fees, &unavailable),
+            Err(SatsPathError::NoRouteFound(_))
+        ));
+    }
+
+    #[test]
     fn lightning_route_selected_for_small_amount() {
         let profile = signed(vec![PaymentMethod::Lightning {
             label: "LN".into(),

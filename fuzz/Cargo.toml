@@ -8,8 +8,11 @@ edition = "2021"
 cargo-fuzz = true
 
 [dependencies]
+bitcoin = "0.32"
+dnssec-prover = "=0.6.10"
 libfuzzer-sys = "0.4"
 satspath-core = { path = "../crates/satspath-core" }
+satspath-handoff = { path = "../crates/satspath-handoff" }
 satspath-router = { path = "../crates/satspath-router" }
 serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
 serde_json = { version = "1", default-features = false, features = ["std"] }
@@ -87,6 +90,20 @@ bench = false
 [[bin]]
 name = "fuzz_schnorr_profile"
 path = "fuzz_targets/fuzz_schnorr_profile.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_dnssec_proof"
+path = "fuzz_targets/fuzz_dnssec_proof.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_wallet_payload"
+path = "fuzz_targets/fuzz_wallet_payload.rs"
 test = false
 doc = false
 bench = false

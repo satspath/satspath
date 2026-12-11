@@ -37,8 +37,8 @@ use satspath_core::pointer::BitcoinNetwork;
 use satspath_core::profile::{PaymentMethod, PaymentProfile};
 use satspath_core::resolver::{ChainResolver, ProfileResolver};
 use satspath_core::resolvers::bip353::{
-    root_trust_anchors, verify_dnssec_zone_chain, Bip353Resolver, DnssecZoneLink,
-    HickoryDnssecTxtResolver, ICANN_ROOT_KSK_20326_TAG, ICANN_ROOT_KSK_38696_B64,
+    root_trust_anchors, verify_dnssec_zone_chain, Bip353Resolver, DnssecResponseTransport,
+    DnssecZoneLink, HickoryDnssecTxtResolver, ICANN_ROOT_KSK_20326_TAG, ICANN_ROOT_KSK_38696_B64,
     ICANN_ROOT_KSK_38696_TAG,
 };
 use satspath_core::SatsPathError;
@@ -173,10 +173,28 @@ impl SignedDnssecFixture {
         inception: u32,
         expiration: u32,
     ) -> Self {
+        Self::build_with_root_status(txts, digest_type, now, inception, expiration, false)
+    }
+
+    fn build_with_root_status(
+        txts: Vec<TXT>,
+        digest_type: DigestType,
+        now: u32,
+        inception: u32,
+        expiration: u32,
+        revoked: bool,
+    ) -> Self {
         // 1. Root zone (.)
         let root_name = Name::from_ascii(".").unwrap();
         let root_kp = Self::gen_ecdsa_keypair();
-        let root_dnskey = root_kp.to_dnskey(Algorithm::ECDSAP256SHA256).unwrap();
+        let key = root_kp.to_dnskey(Algorithm::ECDSAP256SHA256).unwrap();
+        let root_dnskey = DNSKEY::new(
+            key.zone_key(),
+            key.secure_entry_point(),
+            revoked,
+            key.algorithm(),
+            key.public_key().to_vec(),
+        );
         let root_dnskey_rec = Record::from_rdata(
             root_name.clone(),
             3600,
@@ -898,7 +916,13 @@ impl DnsHandle for InProcessAuthoritativeDnssecServer {
 
     /// Answer a query directly from the fixture record set.
     fn send<R: Into<DnsRequest>>(&self, request: R) -> Self::Response {
-        let req = request.into();
+        let response = DnsResponse::from_message(self.answer(&request.into()));
+        Box::pin(stream::once(future::ready(response)))
+    }
+}
+
+impl InProcessAuthoritativeDnssecServer {
+    fn answer(&self, req: &Message) -> Message {
         let query = req.queries().first().cloned().expect("query present");
         let qname = query.name().clone();
         let qtype = query.query_type();
@@ -929,8 +953,7 @@ impl DnsHandle for InProcessAuthoritativeDnssecServer {
             }
         }
 
-        let resp = DnsResponse::from_message(msg).expect("valid DnsResponse");
-        Box::pin(stream::once(future::ok(resp)))
+        msg
     }
 }
 
@@ -1748,4 +1771,336 @@ fn shared_bip353_proof() {
     .unwrap();
     let (_, uri) = satspath_core::bip353::validated_bitcoin_record(&validated).unwrap();
     assert_eq!(uri, fixture["uri"].as_str().unwrap());
+}
+
+const READINESS_ALIAS: &str = "rodrigo@satspath.dev";
+const READINESS_TIME: u32 = 1_800_000_000;
+const READINESS_ADDRESS: &str = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq";
+
+#[tokio::test]
+async fn readiness_revoked_root_key_cannot_authenticate_a_chain() {
+    let now = 1_700_000_000;
+    let fixture = SignedDnssecFixture::build_with_root_status(
+        vec![TXT::new(vec![
+            "bitcoin:1BoatSLRHtKNngkdXEeobR76b53LETtpyT".into()
+        ])],
+        DigestType::SHA256,
+        now,
+        now - 60,
+        now + 60,
+        true,
+    );
+    assert!(verify_dnssec_zone_chain(
+        &fixture.trust_anchor,
+        &fixture.chain,
+        &fixture.txt_owner,
+        &fixture.txt_records,
+        &fixture.txt_rrsigs,
+        now,
+    )
+    .is_err());
+
+    let resolver = HickoryDnssecTxtResolver::with_dns_handle_and_clock(
+        InProcessAuthoritativeDnssecServer::from_fixture(&fixture),
+        fixture.trust_anchor.clone(),
+        move || now,
+    );
+    assert!(resolver
+        .query_txt(&fixture.txt_owner.to_ascii())
+        .await
+        .is_err());
+}
+
+#[tokio::test]
+async fn readiness_expired_positive_rrsig_is_rejected_on_the_native_path() {
+    let uri = format!("bitcoin:{READINESS_ADDRESS}");
+    let fixture = SignedDnssecFixture::build_expired(&uri, READINESS_TIME);
+    let resolver = HickoryDnssecTxtResolver::with_dns_handle_and_clock(
+        InProcessAuthoritativeDnssecServer::from_fixture(&fixture),
+        fixture.trust_anchor.clone(),
+        || READINESS_TIME,
+    );
+    assert!(resolve_bip353_with(
+        &resolver,
+        READINESS_ALIAS,
+        DnssecPolicy::Strict,
+        i64::from(READINESS_TIME),
+    )
+    .await
+    .is_err());
+}
+
+#[tokio::test]
+async fn readiness_leaf_signature_limits_the_dns_handoff_ttl() {
+    let fixture =
+        SignedDnssecFixture::build_at(&format!("bitcoin:{READINESS_ADDRESS}"), READINESS_TIME);
+    let now = fixture.txt_rrsigs[0].sig_expiration() - 1;
+    let resolver = HickoryDnssecTxtResolver::with_dns_handle_and_clock(
+        InProcessAuthoritativeDnssecServer::from_fixture(&fixture),
+        fixture.trust_anchor.clone(),
+        move || now,
+    );
+    let resolution = resolve_bip353_with(
+        &resolver,
+        READINESS_ALIAS,
+        DnssecPolicy::Strict,
+        i64::from(now),
+    )
+    .await
+    .unwrap();
+    assert_eq!(resolution.ttl_seconds, Some(1));
+    assert!(resolution
+        .require_fresh_dnssec_at(i64::from(now) + 1)
+        .is_err());
+}
+
+#[tokio::test]
+async fn readiness_two_signed_payment_records_are_order_independently_ambiguous() {
+    let original = TXT::new(vec![format!("bitcoin:{READINESS_ADDRESS}")]);
+    let key = bitcoin::secp256k1::SecretKey::from_slice(&[9; 32]).unwrap();
+    let pubkey =
+        bitcoin::secp256k1::PublicKey::from_secret_key(bitcoin::secp256k1::SECP256K1, &key);
+    let other = bitcoin::Address::p2wpkh(
+        &bitcoin::CompressedPublicKey(pubkey),
+        bitcoin::Network::Bitcoin,
+    );
+    let other = TXT::new(vec![format!("bitcoin:{other}")]);
+    for txt in [
+        vec![original.clone(), other.clone()],
+        vec![other.clone(), original.clone()],
+    ] {
+        let fixture =
+            SignedDnssecFixture::build_txt_records_at(txt, DigestType::SHA256, READINESS_TIME);
+        let resolver = HickoryDnssecTxtResolver::with_dns_handle_and_clock(
+            InProcessAuthoritativeDnssecServer::from_fixture(&fixture),
+            fixture.trust_anchor.clone(),
+            || READINESS_TIME,
+        );
+        let error = resolve_bip353_with(
+            &resolver,
+            READINESS_ALIAS,
+            DnssecPolicy::Strict,
+            i64::from(READINESS_TIME),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(error, SatsPathError::Bip353(ref reason) if reason.contains("multiple bitcoin: TXT"))
+        );
+    }
+}
+
+#[tokio::test]
+async fn readiness_signed_cname_chain_bounds_hops_and_proof_ttl() {
+    let uri = format!("bitcoin:{READINESS_ADDRESS}");
+    let fixture = SignedDnssecFixture::build_at(&uri, READINESS_TIME);
+    let zone = &fixture.chain[2];
+    let Some(RData::DNSSEC(DNSSECRData::DNSKEY(key))) = zone.dnskey_records[0].data() else {
+        panic!("fixture missing zone key");
+    };
+    let names: Vec<Name> = (0..18)
+        .map(|i| {
+            Name::from_ascii(format!("redirect-{i}.user._bitcoin-payment.satspath.dev.")).unwrap()
+        })
+        .collect();
+    for (hops, cycle) in [(16, false), (17, false), (4, true)] {
+        let mut server = InProcessAuthoritativeDnssecServer::from_fixture(&fixture);
+        let mut records = fixture.txt_records.clone();
+        records.extend(fixture.txt_rrsig_records.clone());
+        for i in 0..hops {
+            let target = if i + 1 < hops {
+                names[i + 1].clone()
+            } else if cycle {
+                names[0].clone()
+            } else {
+                fixture.txt_owner.clone()
+            };
+            let cname = Record::from_rdata(
+                names[i].clone(),
+                if i == 1 { 7 } else { 120 },
+                RData::CNAME(CNAME(target)),
+            );
+            let (_, signature) = sign_rrset(
+                &names[i],
+                &zone.zone_name,
+                RecordType::CNAME,
+                std::slice::from_ref(&cname),
+                &fixture.zone_keypairs[2],
+                key,
+                fixture.txt_rrsigs[0].sig_inception(),
+                fixture.txt_rrsigs[0].sig_expiration(),
+            );
+            records.extend([cname, signature]);
+        }
+        Arc::make_mut(&mut server.records).push((names[0].clone(), RecordType::TXT, records));
+        let resolver = HickoryDnssecTxtResolver::with_dns_handle_and_clock(
+            server,
+            fixture.trust_anchor.clone(),
+            || READINESS_TIME,
+        );
+        let now = i64::from(READINESS_TIME);
+        let result = resolve_bip353_with(
+            &resolver,
+            "redirect-0@satspath.dev",
+            DnssecPolicy::Strict,
+            now,
+        )
+        .await;
+        if hops == 16 {
+            let accepted = result.unwrap();
+            assert_eq!(accepted.bitcoin_uri, uri);
+            assert_eq!(accepted.ttl_seconds, Some(7));
+            assert!(accepted.require_fresh_dnssec_at(now + 6).is_ok());
+            assert!(accepted.require_fresh_dnssec_at(now + 7).is_err());
+        } else {
+            assert!(result.is_err(), "unsupported CNAME chain accepted");
+        }
+    }
+}
+
+#[tokio::test]
+async fn readiness_udp_truncation_uses_tcp_and_dns_transport_errors_fail_closed() {
+    use hickory_resolver::config::{NameServerConfig, Protocol, ResolverOpts};
+    use std::{
+        sync::atomic::{AtomicUsize, Ordering},
+        time::Duration,
+    };
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::{TcpListener, UdpSocket},
+        time::timeout,
+    };
+
+    let uri = format!("bitcoin:{READINESS_ADDRESS}?label={}", "a".repeat(768));
+    let chunks = uri
+        .as_bytes()
+        .chunks(255)
+        .map(|part| String::from_utf8(part.to_vec()).unwrap())
+        .collect();
+    let fixture = SignedDnssecFixture::build_txt_records_at(
+        vec![TXT::new(chunks)],
+        DigestType::SHA256,
+        READINESS_TIME,
+    );
+    let server = InProcessAuthoritativeDnssecServer::from_fixture(&fixture);
+    let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = tcp.local_addr().unwrap();
+    let udp = UdpSocket::bind(endpoint).await.unwrap();
+    let truncated = Arc::new(AtomicUsize::new(0));
+    let tcp_txt = Arc::new(AtomicUsize::new(0));
+    let udp_task = {
+        let server = server.clone();
+        let owner = fixture.txt_owner.clone();
+        let truncated = Arc::clone(&truncated);
+        tokio::spawn(async move {
+            let mut buffer = [0; 4096];
+            loop {
+                let (len, peer) = udp.recv_from(&mut buffer).await.unwrap();
+                let request = Message::from_vec(&buffer[..len]).unwrap();
+                let name = request.queries()[0].name();
+                if name.to_ascii().starts_with("no-answer.") {
+                    continue;
+                }
+                let mut response = server.answer(&request);
+                if name == &owner && request.queries()[0].query_type() == RecordType::TXT {
+                    response.set_truncated(true).answers_mut().clear();
+                    truncated.fetch_add(1, Ordering::Relaxed);
+                } else if name.to_ascii().starts_with("servfail.") {
+                    response.set_response_code(ResponseCode::ServFail);
+                }
+                // Even if a recursive resolver sets AD, DNSSEC must be verified locally.
+                response.set_authentic_data(true);
+                udp.send_to(&response.to_vec().unwrap(), peer)
+                    .await
+                    .unwrap();
+            }
+        })
+    };
+    let tcp_task = {
+        let tcp_txt = Arc::clone(&tcp_txt);
+        let owner = fixture.txt_owner.clone();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = tcp.accept().await {
+                let server = server.clone();
+                let owner = owner.clone();
+                let tcp_txt = Arc::clone(&tcp_txt);
+                tokio::spawn(async move {
+                    while let Ok(len) = stream.read_u16().await {
+                        let mut buffer = vec![0; usize::from(len)];
+                        stream.read_exact(&mut buffer).await.unwrap();
+                        let request = Message::from_vec(&buffer).unwrap();
+                        let name = request.queries()[0].name();
+                        if name.to_ascii().starts_with("no-answer.") {
+                            continue;
+                        }
+                        let mut response = server.answer(&request);
+                        if name == &owner && request.queries()[0].query_type() == RecordType::TXT {
+                            tcp_txt.fetch_add(1, Ordering::Relaxed);
+                            let signatures: Vec<_> = response
+                                .answers_mut()
+                                .extract_if(.., |record| record.record_type() == RecordType::RRSIG)
+                                .collect();
+                            assert!(!signatures.is_empty());
+                            for signature in signatures {
+                                response.add_additional(signature);
+                            }
+                        } else if name.to_ascii().starts_with("servfail.") {
+                            response.set_response_code(ResponseCode::ServFail);
+                        }
+                        let bytes = response.set_authentic_data(true).to_vec().unwrap();
+                        stream
+                            .write_u16(bytes.len().try_into().unwrap())
+                            .await
+                            .unwrap();
+                        stream.write_all(&bytes).await.unwrap();
+                    }
+                });
+            }
+        })
+    };
+    let mut opts = ResolverOpts::default();
+    opts.timeout = Duration::from_millis(400);
+    opts.attempts = 1;
+    opts.validate = true;
+    let servers =
+        [Protocol::Udp, Protocol::Tcp].map(|protocol| NameServerConfig::new(endpoint, protocol));
+    let now = fixture.txt_rrsigs[0].sig_expiration() - 1;
+    let transport = DnssecResponseTransport::new(&servers, opts);
+    let resolver = HickoryDnssecTxtResolver::with_dns_handle_and_clock(
+        transport,
+        fixture.trust_anchor,
+        move || now,
+    );
+    let query = |alias| {
+        timeout(
+            Duration::from_secs(4),
+            resolve_bip353_with(&resolver, alias, DnssecPolicy::Strict, i64::from(now)),
+        )
+    };
+    let accepted = query(READINESS_ALIAS).await.unwrap().unwrap();
+    assert_eq!(accepted.bitcoin_uri, uri);
+    assert_eq!(accepted.ttl_seconds, Some(1));
+    assert!(accepted
+        .require_fresh_dnssec_at(i64::from(now) + 1)
+        .is_err());
+    assert!(truncated.load(Ordering::Relaxed) > 0);
+    assert!(tcp_txt.load(Ordering::Relaxed) > 0);
+    let signed_absence = query("nsec-nxdomain@satspath.dev").await.unwrap();
+    assert!(
+        matches!(signed_absence, Err(SatsPathError::AliasNotFound(_))),
+        "{signed_absence:?}"
+    );
+    for name in [
+        "unsigned@satspath.dev",
+        "servfail@satspath.dev",
+        "no-answer@satspath.dev",
+    ] {
+        let rejected = query(name).await.unwrap();
+        assert!(
+            rejected.is_err() && !matches!(rejected, Err(SatsPathError::AliasNotFound(_))),
+            "{name}"
+        );
+    }
+    udp_task.abort();
+    tcp_task.abort();
 }
