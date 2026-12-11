@@ -2,7 +2,7 @@ name: WASM SDK
 
 on:
   pull_request:
-    branches: [main, develop, "feat/issue-*-*"]
+    branches: [main, develop, "feat/issue-*-*", "test/**"]
   push:
     branches: [main]
 

@@ -655,13 +655,7 @@ pub(crate) fn validate_parsed_bolt11_invoice(
         );
     }
 
-    // LNURL-02: check expiry
-    if invoice
-        .expires_at()
-        .is_none_or(|expiry| expiry.as_secs() <= now)
-    {
-        anyhow::bail!("invoice has expired and cannot be paid");
-    }
+    satspath_handoff::bolt11_handoff_expiry(invoice, now).map_err(anyhow::Error::msg)?;
     Ok(invoice_msats)
 }
 

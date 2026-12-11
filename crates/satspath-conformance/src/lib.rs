@@ -297,6 +297,13 @@ fn evaluate(vector: &Vector) -> Result<Option<Value>, String> {
                 Err(_) => json!({"error": "invalid"}),
             }
         }
+        "rail_validation" => {
+            let check: CapabilityCheck =
+                serde_json::from_value(vector.input.clone()).map_err(|e| e.to_string())?;
+            json!({ "valid": satspath_core::handoff::validate_method_for_network_at(
+                &check.method, check.amount_sats, check.network, check.as_of,
+            ).is_ok() })
+        }
         "capability" => {
             let check: CapabilityCheck =
                 serde_json::from_value(vector.input.clone()).map_err(|e| e.to_string())?;

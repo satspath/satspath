@@ -79,6 +79,35 @@ mod tests {
         assert!(crypto::verify_signed_profile(&signed).unwrap());
     }
 
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    fn native_cli_and_wasm_use_the_same_receiver_validation_vectors() {
+        let suite: serde_json::Value = serde_json::from_str(VECTORS).unwrap();
+        for vector in suite["vectors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|vector| vector["kind"] == "rail_validation")
+        {
+            let input = &vector["input"];
+            let method = serde_json::from_value(input["method"].clone()).unwrap();
+            let network = serde_json::from_value(input["network"].clone()).unwrap();
+            let valid = satspath_core::handoff::validate_method_for_network_at(
+                &method,
+                input["amount_sats"].as_u64().unwrap(),
+                network,
+                input["as_of"].as_i64().unwrap(),
+            )
+            .is_ok();
+            assert_eq!(
+                valid,
+                vector["expected"]["valid"].as_bool().unwrap(),
+                "{}",
+                vector["id"]
+            );
+        }
+    }
+
     // ── verify_signed_profile ─────────────────────────────────────────────────
 
     #[test]

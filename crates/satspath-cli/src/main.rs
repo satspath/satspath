@@ -422,6 +422,9 @@ struct DnsResolveArgs {
     /// DEV ONLY: skip DNSSEC validation (never use on mainnet)
     #[arg(long)]
     allow_insecure_dns_for_dev: bool,
+    /// Use authenticated DNS-over-TLS with local DNSSEC validation.
+    #[arg(long, conflicts_with = "allow_insecure_dns_for_dev")]
+    dot: bool,
     /// Prepare a direct on-chain handoff for this exact number of sats.
     #[arg(
         long,
@@ -722,6 +725,7 @@ async fn main() -> Result<()> {
                     &args.name,
                     args.json,
                     args.allow_insecure_dns_for_dev,
+                    args.dot,
                     args.onchain_amount_sats.zip(args.network),
                 )
                 .await?

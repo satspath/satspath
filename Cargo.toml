@@ -30,7 +30,7 @@ thiserror = "1"
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 secp256k1 = { version = "0.29", features = ["rand-std", "serde", "hashes", "global-context"] }
-hickory-resolver = { version = "0.24", features = ["dnssec-ring", "tokio-runtime"] }
+hickory-resolver = { version = "0.24", features = ["dnssec-ring", "tokio-runtime", "dns-over-rustls", "webpki-roots"] }
 sha2 = "0.10"
 hex = "0.4"
 base64 = "0.22"

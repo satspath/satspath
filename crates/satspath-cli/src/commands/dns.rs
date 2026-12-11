@@ -28,6 +28,7 @@ pub async fn cmd_dns_resolve(
     name: &str,
     json: bool,
     allow_insecure: bool,
+    dot: bool,
     onchain: Option<(u64, Network)>,
 ) -> Result<()> {
     if let Some((sats, _)) = onchain {
@@ -45,7 +46,11 @@ pub async fn cmd_dns_resolve(
         let resolver = DohTxtResolver::new();
         resolve_bip353_with(&resolver, name, policy, now).await
     } else {
-        let resolver = HickoryDnssecTxtResolver::new();
+        let resolver = if dot {
+            HickoryDnssecTxtResolver::over_tls()?
+        } else {
+            HickoryDnssecTxtResolver::new()
+        };
         resolve_bip353_with(&resolver, name, policy, now).await
     };
 
