@@ -6,9 +6,6 @@ pub const DEFAULT_BOLT12_PROXY: &str = "https://satspath-bolt12-proxy.workers.de
 use satspath_core::bolt12::{
     parse_bolt12_invoice, parse_bolt12_offer, validate_bolt12_invoice_against_offer_at, Bolt12Offer,
 };
-use wasm_bindgen::JsCast;
-use wasm_bindgen_futures::JsFuture;
-use web_sys::{Request, RequestInit, RequestMode, RequestRedirect, Response};
 
 pub fn build_bolt12_proxy_url(
     offer: &str,
@@ -90,34 +87,14 @@ pub async fn fetch_bolt12_invoice(
         return Err("BOLT12 offer expired or does not accept this amount".into());
     }
 
-    let opts = RequestInit::new();
-    opts.set_method("GET");
-    opts.set_mode(RequestMode::Cors);
-    opts.set_redirect(RequestRedirect::Error);
-
-    let request = Request::new_with_str_and_init(&url, &opts)
-        .map_err(|e| format!("BOLT12 proxy request failed: {:?}", e))?;
-
-    let win = web_sys::window().ok_or("no window")?;
-    let resp_value = JsFuture::from(win.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("BOLT12 proxy fetch failed: {:?}", e))?;
-    let response: Response = resp_value.dyn_into().map_err(|_| "Invalid response")?;
-
+    let url = url::Url::parse(&url).map_err(|_| "invalid BOLT12 gateway URL")?;
+    let response = crate::resolver::fetch_public_response(&url, "BOLT12 gateway").await?;
     if !response.ok() {
         return Err(format!("BOLT12 proxy returned HTTP {}", response.status()));
     }
-
-    let json_value = JsFuture::from(
-        response
-            .json()
-            .map_err(|e| format!("JSON failed: {:?}", e))?,
-    )
-    .await
-    .map_err(|e| format!("JSON parse failed: {:?}", e))?;
-
-    let inv_data: serde_json::Value = serde_wasm_bindgen::from_value(json_value)
-        .map_err(|e| format!("Deserialize failed: {:?}", e))?;
+    let body = crate::browser_fetch::read_limited(&response, 64 * 1024).await?;
+    let inv_data: serde_json::Value =
+        serde_json::from_slice(&body).map_err(|_| "invalid BOLT12 gateway JSON")?;
 
     let invoice = inv_data["invoice"]
         .as_str()

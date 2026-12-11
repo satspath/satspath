@@ -328,3 +328,37 @@ For a DNSSEC BOLT12 offer in native Rust, use `HandoffRail::Bolt12` with
 `resolve_bolt12_dns_handoff`. The configured HTTPS gateway returns the invoice.
 The SDK returns it in the same handoff shape and limits its validity to the
 earliest DNS, offer or invoice expiry.
+
+The browser exposes the same test-network deliveries through
+`Bip353Resolver.prepare_ark_handoff_async(request, aspBaseUrl, operatorPin)`
+and `Bip353Resolver.prepare_bolt12_handoff_async(request, gatewayBaseUrl)`.
+The ASP and BOLT12 gateway must permit CORS for your application. Supply the
+ASP and operator key from the wallet's independent configuration. The Ark
+result carries the BIP-321 URI. The BOLT12 result carries the invoice itself.
+Use `payment_uri` with a wallet that supports the selected rail and verify
+`proof.expires_at` before presenting an approval.
+
+```typescript
+import {
+  Bip353Resolver,
+  type ArkHandoffRequest,
+  type Bolt12HandoffRequest,
+} from "/satspath-wasm/satspath_wasm.js";
+
+export async function prepareArk(
+  resolver: Bip353Resolver,
+  request: ArkHandoffRequest,
+  aspBaseUrl: string,
+  operatorPin: string,
+) {
+  return resolver.prepare_ark_handoff_async(request, aspBaseUrl, operatorPin);
+}
+
+export async function prepareBolt12(
+  resolver: Bip353Resolver,
+  request: Bolt12HandoffRequest,
+  gatewayBaseUrl: string,
+) {
+  return resolver.prepare_bolt12_handoff_async(request, gatewayBaseUrl);
+}
+```

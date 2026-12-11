@@ -888,7 +888,7 @@ async fn readiness_ark_discovery_failure_or_rotation_cannot_prepare_a_handoff() 
         .await;
     let changed = client.get_asp_discovery().await.unwrap();
     assert!(changed
-        .info
+        .info()
         .estimate_transfer_fee(request.amount_sats)
         .is_err());
     assert!(

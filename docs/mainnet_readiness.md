@@ -15,6 +15,7 @@ addresses and signed invoices in the fixtures are inputs to validators.
 | Routing | A profile advertises on-chain, Lightning, BOLT12, Silent Payments, and Ark together. The native scorer produces repeatable fee/privacy outcomes and refuses selection under a fee cap that excludes every candidate. Explicit Lightning and Silent Payments preferences in the typed on-chain entry point fail when unavailable. |
 | Browser parity and privacy | A browser runs eight shared inputs against the native CLI and the WASM signed-profile handoff and compares the successful URIs and rejected inputs. Intercepted browser DoH requests use HTTPS POST, omit credentials, disallow redirects, and carry identical DNS questions across different payment amounts. An oversized response is rejected within the browser lookup. |
 | Cross-runtime receiver validation | The native conformance CLI and the compiled WASM suite run the same fixed inputs for SegWit, BOLT11, BOLT12, Silent Payments, and Ark. Signed-profile routing passes a declared network alongside SegWit and Silent Payment addresses. Fixtures reject Signet methods when a Testnet wallet requests them, even though both address encodings use the same network prefix. |
+| Wallet delivery parity | Native Rust and compiled browser WASM run the same five-rail delivery fixtures against fixed expected URIs or invoices. Both clients use the same finalizers for DNSSEC BOLT12 and pinned Ark ASP handoffs. The fixtures check exact amount, network, proof expiration and receiver or operator binding. |
 | Diagnostics | The browser smoke intercepts console messages and uncaught errors, tests an invalid private-data sentinel against SDK and CLI diagnostics, and checks the temporary Chromium profile for crash dumps. The default WASM build leaves panic-detail logging off. Successful handoffs intentionally return public payment data to the API caller. |
 | Parser robustness | CI runs bounded native fuzz targets for RFC 9102 proof decoding and verification, on-chain Bech32, Silent Payments, Ark, BOLT11, and BOLT12. Existing targets exercise BIP-321 and BIP-353. |
 
@@ -25,6 +26,7 @@ The regtest script requires a running Docker daemon and `jq`.
 ```sh
 cargo test -p satspath-core --test dnssec_integration
 cargo run -p satspath-conformance -- test
+cargo test -p satspath-conformance --test wallet_delivery
 wasm-pack test --node crates/satspath-wasm --test integration
 cargo run -p satspath-cli -- dns resolve signet-onchain@satspath.com --dot --json
 cargo test -p satspath-core -p satspath-handoff -p satspath-router readiness_
@@ -50,10 +52,10 @@ runs 60-second PR jobs and longer scheduled jobs. Use
 - The resolver issues a fresh DNS query on each lookup. The TTL test verifies
   that handoff evidence expires and re-resolution actually reaches the
   resolver. Public DNS provider cache eviction remains a separate test.
-- Browser parity covers receiver validation across all five rails and exact
-  signed-profile on-chain handoff outputs. BOLT12 offer validation and Ark
-  receiver metadata validation are narrower than payable wallet handoffs.
-  The smoke checks diagnostics from the exercised paths and confirms the
+- Browser parity covers receiver validation and the payload delivered for each
+  rail. BOLT12 and Ark DNS handoffs remain restricted to test networks. The
+  browser requires HTTPS endpoints that permit CORS. The smoke checks
+  diagnostics from the exercised paths and confirms the
   absence of new crash dumps during that run. Forced crashes, production crash
   reports, and application-wide memory profiling remain separate checks.
 - Wallet-side replay detection is a separate settlement policy.

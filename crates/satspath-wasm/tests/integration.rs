@@ -5,6 +5,10 @@
 //! is ignored in native builds.
 
 #[cfg(test)]
+#[path = "../../satspath-conformance/vectors/wallet_delivery.rs"]
+mod wallet_delivery;
+
+#[cfg(test)]
 mod tests {
     use satspath_wasm::{canonical_profile_json, topic_for_alias, verify_signed_profile};
 
