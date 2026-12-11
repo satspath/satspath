@@ -12,22 +12,22 @@ export npm_config_registry=https://registry.npmjs.org/
 package="@satspath/wasm@$version"
 cd "$work"
 npm view "$package" --json > metadata.json
-attestations=$(jq -er --arg version "$version" '
+jq -e --arg version "$version" '
   select(.name == "@satspath/wasm" and .version == $version)
   | select(.dist.integrity | startswith("sha512-"))
   | .dist.attestations.url
   | select(startswith("https://registry.npmjs.org/"))
-' metadata.json)
+' metadata.json >/dev/null
 
 # Verify npm registry signatures and Sigstore attestations on a graph containing
 # only the SDK. The consumer tools are installed after provenance verification.
 printf '{"name":"satspath-npm-consumer","private":true,"type":"module"}\n' > package.json
 npm install --ignore-scripts --save-exact --no-audit "$package"
-npm audit signatures
-curl --fail --silent --show-error --max-time 30 "$attestations" > attestations.json
+npm audit signatures --json --include-attestations > audit.json
 node --input-type=module - "$sha" "$version" <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { X509Certificate } from "node:crypto";
 
 const [sha, version] = process.argv.slice(2);
 const repository = "https://github.com/satspath/satspath";
@@ -37,9 +37,19 @@ const lock = read("package-lock.json").packages["node_modules/@satspath/wasm"];
 assert.equal(lock.version, version);
 assert.equal(lock.integrity, metadata.dist.integrity);
 const digest = Buffer.from(lock.integrity.slice("sha512-".length), "base64").toString("hex");
-const attestation = read("attestations.json").attestations.find(item =>
+const verified = read("audit.json").verified.find(item =>
+  item.name === "@satspath/wasm" && item.version === version);
+assert.ok(verified, "registry audit did not verify provenance for the exact package");
+const attestation = verified.attestationBundles.find(item =>
   /^https:\/\/slsa\.dev\/provenance\/v(0\.2|1)$/.test(item.predicateType));
 assert.ok(attestation, "npm SLSA provenance missing");
+const material = attestation.bundle.verificationMaterial;
+const certificateBytes = material.certificate?.rawBytes ??
+  material.x509CertificateChain?.certificates?.[0]?.rawBytes;
+const certificate = new X509Certificate(Buffer.from(certificateBytes, "base64"));
+const workflowIdentity = `${repository}/.github/workflows/publish.yml@refs/tags/v${version}`;
+assert.ok(certificate.subjectAltName?.split(", ").includes(`URI:${workflowIdentity}`),
+  "provenance signer does not match the tagged SatsPath publish workflow");
 const statement = JSON.parse(Buffer.from(attestation.bundle.dsseEnvelope.payload, "base64"));
 assert.equal(statement.predicateType, attestation.predicateType);
 assert.ok(statement.subject.some(subject => subject.digest.sha512 === digest),
@@ -52,7 +62,7 @@ const sources = [
 ].filter(Boolean);
 assert.ok(sources.some(source => {
   const uri = source.uri?.replace(/^git\+/, "").split("@")[0];
-  return uri === repository && source.digest?.sha1 === sha;
+  return uri === repository && (source.digest?.sha1 ?? source.digest?.gitCommit) === sha;
 }), "provenance does not bind the expected satspath/satspath commit");
 JS
 
