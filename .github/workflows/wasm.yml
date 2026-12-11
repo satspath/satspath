@@ -41,7 +41,16 @@ jobs:
       - run: npm install -g binaryen@130.0.0
       - run: cargo test -p satspath-conformance
       - run: cargo test -p satspath-wasm
-      - run: wasm-pack test --node crates/satspath-wasm --test integration
+      - name: Ark handoff and receiver validation
+        run: |
+          cargo test -p satspath-router ark
+          cargo test -p satspathd --test e2e_daemon_flow acceptance_ark_receive_uses_bip321_ark_param
+      - name: Silent Payments BIP-352 vectors and handoffs
+        run: |
+          cargo test -p satspath-router --test bip352_vectors --test silent_payments_integration
+          cargo test -p satspathd --test e2e_daemon_flow acceptance_silent_payment_receive_method
+      - name: WASM receiver vectors including Ark and Silent Payments
+        run: wasm-pack test --node crates/satspath-wasm --test integration
       - run: wasm-pack test --node crates/satspath-wasm --lib
       - run: cargo test -p satspath-core --test dnssec_integration shared_bip353_proof
       - run: node crates/satspath-wasm/scripts/build-package.mjs pkg/release
