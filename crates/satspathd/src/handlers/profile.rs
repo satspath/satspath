@@ -1600,6 +1600,7 @@ mod tests {
         .unwrap();
 
         let state = AppState {
+            payment_drafts: Default::default(),
             alias_test_client: None,
             p2p: crate::p2p::Bridge::new(false),
             home: home.to_path_buf(),

@@ -12,6 +12,7 @@ const routerText = fs.readFileSync(path.join(repoRoot, 'crates/satspathd/src/rou
 
 const PUBLIC_MUTATION_PATHS = new Set([
   '/v1/receive',
+  '/v1/payment-request',
   '/v1/dns/resolve',
   '/v1/transparency/verify/inclusion',
   '/v1/transparency/verify/catena',
@@ -354,9 +355,9 @@ function parseArchitectureTreePaths(architectureMarkdown) {
 
 test('OpenAPI 3.0.3 operations have operationId, responses, and match router auth rules', () => {
   const operations = parseOpenApiOperations(openapiText);
-  assert.equal(operations.length, 58, 'Expected all 58 HTTP operations in docs/openapi.yaml');
-  assert.equal(new Set(operations.map(op => op.path)).size, 53, 'Expected all 53 OpenAPI paths');
-  assert.match(apiRefText, /58 operations\s+across 53 paths/);
+  assert.equal(operations.length, 62, 'Expected all 62 HTTP operations in docs/openapi.yaml');
+  assert.equal(new Set(operations.map(op => op.path)).size, 57, 'Expected all 57 OpenAPI paths');
+  assert.match(apiRefText, /62 operations\s+across 57 paths/);
 
   for (const op of operations) {
     assert.ok(op.hasOperationId, `${op.method} ${op.path} must define an operationId`);

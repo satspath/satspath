@@ -24,7 +24,7 @@ cleanup() {
   fi
   docker rm -fv "$payer" "$receiver" "$bitcoin" >/dev/null 2>&1 || true
   docker network rm "$stack" >/dev/null 2>&1 || true
-  rm -f "$work/quote.json" "$work/rejection.log"
+  rm -f "$work/quote.json" "$work/rejection.log" "$work/chain.json" "$work/resolved.json" "$work/fees.json"
   rmdir "$work"
 }
 trap cleanup EXIT
@@ -140,3 +140,62 @@ timeout 60 docker exec "$payer" lightning-cli --network=regtest -k pay bolt11="$
   jq -e 'select(.status == "complete" and .amount_msat == 3000000) | {status, amount_msat}'
 ln "$receiver" listinvoices handoff |
   jq -e '.invoices[0] | select(.status == "paid" and .amount_received_msat == 3000000) | {status, amount_received_msat}'
+
+
+# Compare fees obtained from the local payer wallets for the exact instructions.
+# Trusted resolver output is represented by a regtest fixture here; DNSSEC and
+# signed profile checks are covered by the DNS integration suite.
+compare_and_pay_request() {
+  local alias=$1 sender=$2 recipient=$3 recipient_key=$4 sender_wallet=$5 recipient_wallet=$6
+  local address chain_uri invoice chain_fee ln_fee route quoted_at payable txid
+  address=$(btc -rpcwallet="$recipient_wallet" getnewaddress "" bech32)
+  chain_uri="bitcoin:$address?amount=0.00001000"
+  chain_fee=$(btc -rpcwallet="$sender_wallet" walletcreatefundedpsbt '[]'     "$(jq -nc --arg address "$address" '{($address):0.00001000}')" 0 '{"fee_rate":1}' |
+    jq -er '(.fee * 100000000000 | round) | select(. > 0)')
+  invoice=$(ln "$recipient" -k invoice amount_msat=1000000msat     label=multirail-request description='SatsPath 1000-sat regtest request' | jq -er .bolt11)
+  ln_fee=null
+  if route=$(ln "$sender" getroute "$recipient_key" 1000sat 1); then
+    ln_fee=$(jq -c 'if .route[0].amount_msat then .route[0].amount_msat - 1000000 else null end' <<<"$route")
+  fi
+  write_quote "$(jq -n --arg address "$address" '{type:"Onchain", label:"Regtest", network:"Regtest", address:$address, address_list:[]}')" "$chain_uri"
+  cp "$work/quote.json" "$work/chain.json"
+  write_quote "$(jq -n --arg alias "$alias" --arg key "$recipient_key" '{type:"Lightning", label:"Regtest", lightning_address:$alias, receiver_pubkey:$key}')" "$invoice"
+  quoted_at=$(date +%s)
+  jq -n --arg alias "$alias" --slurpfile chain "$work/chain.json" --slurpfile ln "$work/quote.json" '
+    {recipient:$alias,network:"regtest",amount_sats:1000,
+      candidates:[$chain[0],$ln[0]] | map({handoff:.,expires_at:null}),rejected:[]}
+  ' >"$work/resolved.json"
+  jq -n --slurpfile resolved "$work/resolved.json"     --argjson chain_fee "$chain_fee" --argjson ln_fee "$ln_fee" --argjson quoted_at "$quoted_at" '
+    {sender:{onchain:true,lightning:true},
+      candidates:[$resolved[0].candidates[].handoff | {handoff:.,network:"regtest",amount_sats:1000,
+        urgency:"Normal",available:(.selected_method.type == "Onchain" or $ln_fee != null),
+        total_fee_msats:(if .selected_method.type == "Onchain" then $chain_fee else $ln_fee end),
+        fee_source:(if .selected_method.type == "Onchain" then "bitcoin-core" else "core-lightning" end),
+        quoted_at:$quoted_at,expires_at:($quoted_at + 60)}]}
+  ' >"$work/fees.json"
+  payable=$("$cli" compare-direct-fees "$work/fees.json" --resolved-handoffs "$work/resolved.json" \
+    --recipient "$alias" --amount-sats 1000 --network regtest --max-fee-msats 1000000)
+  if [[ "$ln_fee" != null ]] && ((ln_fee < chain_fee)); then
+    jq -e --arg invoice "$invoice" --argjson fee "$ln_fee" \
+      'select(.status == "fee_selection" and .rail == "lightning" and .total_fee_msats == $fee and .payment_payload == $invoice)' \
+      <<<"$payable" >/dev/null
+    ln "$sender" -k pay bolt11="$invoice" retry_for=15 |
+      jq -e 'select(.status == "complete" and .amount_msat == 1000000) | {status,amount_msat}'
+    ln "$recipient" listinvoices multirail-request |
+      jq -e --arg alias "$alias" --argjson chain_fee "$chain_fee" --argjson ln_fee "$ln_fee" '
+        .invoices[0] | select(.status == "paid" and .amount_received_msat == 1000000) |
+        {recipient:$alias,rail:"lightning",amount_received_msat,onchain_fee_msats:$chain_fee,lightning_fee_msats:$ln_fee}'
+  else
+    jq -e --arg uri "$chain_uri" --argjson fee "$chain_fee" \
+      'select(.status == "fee_selection" and .rail == "onchain" and .total_fee_msats == $fee and .payment_payload == $uri)' \
+      <<<"$payable" >/dev/null
+    txid=$(btc -rpcwallet="$sender_wallet" -named sendtoaddress address="$address" amount=0.00001000 fee_rate=1)
+    mine 1
+    btc -rpcwallet="$recipient_wallet" gettransaction "$txid" |
+      jq -e --arg alias "$alias" --argjson fee "$chain_fee" '
+        select(.amount == 0.00001000 and .confirmations >= 1) |
+        {recipient:$alias,rail:"onchain",amount,confirmations,onchain_fee_msats:$fee}'
+  fi
+}
+compare_and_pay_request chelo@satspath.com "$payer" "$receiver" "$receiver_key" payer receiver
+compare_and_pay_request truja@satspath.com "$receiver" "$payer" "$payer_key" receiver payer

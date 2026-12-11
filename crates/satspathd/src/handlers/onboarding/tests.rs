@@ -168,6 +168,7 @@ impl Daemon {
         let bind = server.server_addr().to_ip().unwrap();
         crate::handlers::wallet::load_or_create_identity(home.path()).unwrap();
         let state = Arc::new(AppState {
+            payment_drafts: Default::default(),
             alias_test_client: Some(client),
             p2p: crate::p2p::Bridge::new(false),
             home: home.path().to_owned(),

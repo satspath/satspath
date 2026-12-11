@@ -52,72 +52,88 @@ pub fn select_lowest_direct_fee<'a>(
     candidates: &'a [DirectFeeQuote<'a>],
 ) -> Result<Option<DirectFeeSelection<'a>>> {
     satspath_core::validation::validate_amount_sats(request.amount_sats)?;
-    let recipient = canonical_identifier(request.recipient);
     Ok(candidates
         .iter()
         .filter_map(|quote| {
-            let fee = quote.total_fee_msats?;
-            if !quote.available
-                || quote.amount_sats != request.amount_sats
-                || quote.network != request.network
-                || quote.urgency != request.urgency
-                || quote.quoted_at > request.now
-                || quote.expires_at <= request.now
-                || quote.fee_source.trim().is_empty()
-                || fee > request.max_fee_msats
-            {
-                return None;
-            }
-
-            let QuoteResponse::Ok {
-                recipient: resolved,
-                selected_method: method,
-                qr,
-                ..
-            } = quote.handoff
-            else {
-                return None;
-            };
-            if !resolved.identifier_verified || canonical_identifier(&resolved.alias) != recipient {
-                return None;
-            }
-
-            let rail = match method {
-                PaymentMethod::Onchain {
-                    silent_payment_pubkey: None,
-                    ..
-                } if request.sender.has_onchain => PaymentRail::Onchain,
-                PaymentMethod::Lightning { .. } if request.sender.has_lightning => {
-                    PaymentRail::Lightning
-                }
-                PaymentMethod::Ark {
-                    server,
-                    opaque_uri: Some(address),
-                    ..
-                } if request.sender.ark_server.as_ref() == Some(server) => {
-                    let (_, operator, _) = decode_ark_address(address).ok()?;
-                    if request.sender_ark_operator != Some(operator) {
-                        return None;
-                    }
-                    PaymentRail::Ark
-                }
-                _ => return None,
-            };
-            validate_payload_at(
-                method,
-                qr,
-                request.network,
-                Some(request.amount_sats),
-                request.now,
-            )
-            .ok()?;
+            let (rail, total_fee_msats) = validate_direct_fee(request, quote).ok()?;
             Some(DirectFeeSelection {
                 rail,
                 quote,
-                total_fee_msats: fee,
+                total_fee_msats,
             })
         })
         .min_by_key(|selection| selection.total_fee_msats))
+}
+
+/// Use the same eligibility checks for ranking and for explaining a rejection.
+pub fn validate_direct_fee(
+    request: &DirectFeeRequest<'_>,
+    quote: &DirectFeeQuote<'_>,
+) -> std::result::Result<(PaymentRail, u64), &'static str> {
+    if quote.amount_sats != request.amount_sats
+        || quote.network != request.network
+        || quote.urgency != request.urgency
+    {
+        return Err("Quote does not match the amount, network or urgency");
+    }
+    if !quote.available {
+        return Err("Payer wallet reports this route unavailable");
+    }
+    if quote.expires_at <= request.now {
+        return Err("Quote or payment instruction expired");
+    }
+    if quote.quoted_at > request.now || quote.fee_source.trim().is_empty() {
+        return Err("Quote timestamp or source is invalid");
+    }
+    let fee = quote.total_fee_msats.ok_or("Missing total fee quote")?;
+    if fee > request.max_fee_msats {
+        return Err("Total fee exceeds the fee cap");
+    }
+
+    let QuoteResponse::Ok {
+        recipient,
+        selected_method: method,
+        qr,
+        ..
+    } = quote.handoff
+    else {
+        return Err("Payment instruction unavailable");
+    };
+    if !recipient.identifier_verified
+        || canonical_identifier(&recipient.alias) != canonical_identifier(request.recipient)
+    {
+        return Err("Recipient could not be verified");
+    }
+
+    let rail = match method {
+        PaymentMethod::Onchain {
+            silent_payment_pubkey: None,
+            ..
+        } if request.sender.has_onchain => PaymentRail::Onchain,
+        PaymentMethod::Lightning { .. } if request.sender.has_lightning => PaymentRail::Lightning,
+        PaymentMethod::Ark {
+            server,
+            opaque_uri: Some(address),
+            ..
+        } if request.sender.ark_server.as_ref() == Some(server) => {
+            let (_, operator, _) =
+                decode_ark_address(address).map_err(|_| "Invalid Ark address")?;
+            if request.sender_ark_operator != Some(operator) {
+                return Err("Payer and recipient use different Ark operators");
+            }
+            PaymentRail::Ark
+        }
+        _ => return Err("Payer wallet does not support this payment instruction"),
+    };
+    validate_payload_at(
+        method,
+        qr,
+        request.network,
+        Some(request.amount_sats),
+        request.now,
+    )
+    .map_err(|_| "Payment instruction is invalid or expired")?;
+    Ok((rail, fee))
 }
 
 #[cfg(test)]

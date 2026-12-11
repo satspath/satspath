@@ -28,7 +28,7 @@ sha2.workspace = true
 tiny_http = { version = "0.12", features = ["ssl-openssl"] }
 tokio = { workspace = true }
 url = { workspace = true }
-uuid = { workspace = true }
+uuid = { workspace = true, features = ["serde"] }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 prometheus = { workspace = true }
@@ -36,5 +36,7 @@ rusqlite = { workspace = true }
 reqwest = { workspace = true }
 
 [dev-dependencies]
+bech32.workspace = true
+lightning-invoice.workspace = true
 tempfile = "3"
 rcgen = "0.13"

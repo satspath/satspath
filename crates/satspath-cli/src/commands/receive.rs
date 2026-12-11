@@ -5,7 +5,7 @@ use satspath_core::{
     bip321::{parse_bip321, Bip321Instruction},
     validation::validate_amount_sats,
 };
-use satspath_router::handoff::fmt_btc;
+use satspath_router::{handoff::fmt_btc, payment_request::PaymentRequest};
 use serde::{Deserialize, Serialize};
 
 use super::qr::print_qr;
@@ -16,21 +16,38 @@ struct ReceiveHandoff {
     payload: String,
 }
 
+#[derive(Deserialize, Serialize)]
+struct ReceiveRequestLink {
+    link: String,
+}
+
 pub async fn cmd_receive(
     amount_sats: u64,
     rail: Option<&str>,
     port: u16,
     json: bool,
+    request: bool,
 ) -> Result<()> {
     validate_amount_sats(amount_sats)?;
     let daemon = format!("http://127.0.0.1:{port}");
+    let (path, body) = if request {
+        (
+            "payment-request",
+            serde_json::json!({ "amount_sats": amount_sats }),
+        )
+    } else {
+        (
+            "receive",
+            serde_json::json!({ "amount_sats": amount_sats, "rail": rail }),
+        )
+    };
     let response = reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(10))
         .build()?
-        .post(format!("{daemon}/v1/receive"))
-        .json(&serde_json::json!({ "amount_sats": amount_sats, "rail": rail }))
+        .post(format!("{daemon}/v1/{path}"))
+        .json(&body)
         .send()
         .await
         .with_context(|| format!("could not request a receive code from satspathd at {daemon}"))?;
@@ -48,6 +65,26 @@ pub async fn cmd_receive(
         );
     }
 
+    if request {
+        let share: ReceiveRequestLink = response.json().await.context("invalid daemon response")?;
+        ensure!(
+            share.link.bytes().all(|byte| byte.is_ascii_graphic()),
+            "daemon returned a malformed request link"
+        );
+        let decoded = PaymentRequest::from_link(&share.link)?;
+        ensure!(
+            decoded.amount_sats == amount_sats,
+            "daemon returned a link without the requested amount"
+        );
+        if json {
+            println!("{}", serde_json::to_string_pretty(&share)?);
+        } else {
+            println!("Request {amount_sats} sats from SatsPath");
+            println!("{}", share.link);
+            print_qr(&share.link)?;
+        }
+        return Ok(());
+    }
     let handoff: ReceiveHandoff = response.json().await.context("invalid daemon response")?;
     ensure!(
         handoff.payload.bytes().all(|byte| byte.is_ascii_graphic()),
