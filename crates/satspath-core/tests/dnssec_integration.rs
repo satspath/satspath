@@ -2119,7 +2119,7 @@ async fn dot_conceals_the_question_on_the_wire_and_requeries_after_expiry() {
         time::timeout,
     };
     use tokio_rustls::{
-        rustls::{pki_types::PrivatePkcs8KeyDer, ServerConfig},
+        rustls::{crypto::ring, pki_types::PrivatePkcs8KeyDer, ServerConfig},
         TlsAcceptor,
     };
 
@@ -2127,8 +2127,12 @@ async fn dot_conceals_the_question_on_the_wire_and_requeries_after_expiry() {
     let cert = rcgen::generate_simple_self_signed(vec![dns_host.into()]).unwrap();
     let certificate = cert.cert.der().clone();
     let key = PrivatePkcs8KeyDer::from(cert.key_pair.serialize_der());
+    #[allow(deprecated, reason = "the fixture uses the ring test provider")]
+    let provider = Arc::new(ring::default_provider());
     let acceptor = TlsAcceptor::from(Arc::new(
-        ServerConfig::builder()
+        ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
             .with_no_client_auth()
             .with_single_cert(vec![certificate.clone()], key.into())
             .unwrap(),

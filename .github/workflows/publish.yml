@@ -144,6 +144,9 @@ jobs:
           name: satspath-wasm-release
           path: ${{ runner.temp }}/satspath-wasm
       - name: Publish package with npm provenance
+        env:
+          # npm tries trusted publishing first. A scoped token can bootstrap a new package.
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_BOOTSTRAP_TOKEN }}
         run: |
           set -euo pipefail
           test "$(jq -er .source_sha "$RUNNER_TEMP/satspath-wasm/provenance.json")" = "$GITHUB_SHA"
