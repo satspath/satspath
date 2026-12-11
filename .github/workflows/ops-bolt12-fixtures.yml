@@ -24,3 +24,15 @@ jobs:
                 jq -r --arg alias "$alias" '"\($alias): status=\(.Status), AD=\(.AD), TXT=\([.Answer[]? | select(.type==16)] | length), BOLT12=\([.Answer[]? | select(.type==16 and (.data | gsub("\"[[:space:]]+\"";"") | test("lno1";"i")))] | length)"'
             done
           } | tee -a "$GITHUB_STEP_SUMMARY"
+  cargo-publish-configuration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check presence of the registry credential
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          if [[ -z "$CARGO_REGISTRY_TOKEN" ]]; then
+            echo "::error::CARGO_REGISTRY_TOKEN is unavailable to this repository workflow"
+            exit 1
+          fi
