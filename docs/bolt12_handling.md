@@ -96,3 +96,21 @@ the DNS proof, offer, and invoice. The SDK exposes the same flow through
 The regression fixture records an invoice requested between two Core
 Lightning peers on regtest. The tests cover a different offer from the same
 receiver, the wrong amount and chain, and the DNS TTL boundary.
+
+### Public BIP-353 to Core Lightning BOLT12 handoff rehearsal
+
+Publish a DNSSEC-signed BIP-353 TXT record with `bitcoin:?lno=<offer>` using a
+test-network offer from the Core Lightning receiver. Configure its HTTPS
+gateway per the proxy contract above. Set `SATSPATH_BOLT12_PROXY`,
+`SATSPATH_LIVE_BOLT12_ALIAS`, `SATSPATH_LIVE_BOLT12_NETWORK` and
+`SATSPATH_LIVE_BOLT12_AMOUNT_SATS`. Set `SATSPATH_LIVE_BOLT12_OFFER` to the
+exact offer obtained directly from CLN, then run
+`bin/test-public-bolt12-handoff /path/to/new-evidence.json`.
+
+The CLI requires authenticated DNS and checks the invoice signature,
+commitment to the offer, exact amount, chain and expiry. The smoke checks the
+CLI output against the independently supplied bounds and keeps only digests
+of the offer and invoice. The combined public run requires the signed alias
+and its matching gateway. The [CLN invoice fixture](../crates/satspath-router/tests/fixtures/bolt12-cln-regtest.json)
+and [native DNS handoff test](../crates/satspath-router/src/bolt12_dns_handoff.rs)
+cover separate parts of the path.

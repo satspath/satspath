@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+output=${1:?usage: bin/test-public-bolt12-handoff NEW_EVIDENCE_JSON}
+: "${SATSPATH_BOLT12_PROXY:?configure the HTTPS Core Lightning gateway}"
+: "${SATSPATH_LIVE_BOLT12_ALIAS:?configure a DNSSEC BIP-353 alias}"
+: "${SATSPATH_LIVE_BOLT12_OFFER:?supply the independently known CLN offer}"
+: "${SATSPATH_LIVE_BOLT12_NETWORK:?supply signet, testnet or regtest}"
+: "${SATSPATH_LIVE_BOLT12_AMOUNT_SATS:?supply the exact amount in sats}"
+case "$SATSPATH_LIVE_BOLT12_NETWORK" in
+  signet|testnet|regtest) ;;
+  *) printf 'Expected signet, testnet or regtest\n' >&2; exit 2 ;;
+esac
+test ! -e "$output"
+umask 077
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cargo build -p satspath-cli
+"${CARGO_TARGET_DIR:-target}/debug/satspath" dns bolt12-handoff "$SATSPATH_LIVE_BOLT12_ALIAS" \
+  --network "$SATSPATH_LIVE_BOLT12_NETWORK" --amount-sats "$SATSPATH_LIVE_BOLT12_AMOUNT_SATS" >"$work/handoff.json"
+python3 - "$work/handoff.json" "$output" <<'PYTHON'
+import hashlib
+import json
+import os
+import sys
+from datetime import datetime, timezone
+
+with open(sys.argv[1]) as source:
+    handoff = json.load(source)
+alias = os.environ["SATSPATH_LIVE_BOLT12_ALIAS"].removeprefix("₿")
+now = datetime.now(timezone.utc)
+offer = os.environ["SATSPATH_LIVE_BOLT12_OFFER"]
+if not (
+    handoff["alias"].removeprefix("₿").lower() == alias.lower()
+    and handoff["offer"] == offer
+    and handoff["network"] == os.environ["SATSPATH_LIVE_BOLT12_NETWORK"]
+    and handoff["amount_sats"] == int(os.environ["SATSPATH_LIVE_BOLT12_AMOUNT_SATS"])
+    and handoff["expires_at"] > now.timestamp()
+    and handoff["invoice"].startswith("lni1")
+):
+    sys.exit("CLI handoff differs from the independently supplied bounds or has expired")
+digest = lambda value: hashlib.sha256(value.encode()).hexdigest()
+evidence = {
+    "checked_at": now.isoformat(),
+    "dns_name": handoff["dns_name"],
+    "dnssec_validated": True,
+    "network": handoff["network"],
+    "amount_sats": handoff["amount_sats"],
+    "expires_at": handoff["expires_at"],
+    "offer_sha256": digest(offer),
+    "invoice_sha256": digest(handoff["invoice"]),
+    "moves_funds": False,
+}
+with open(sys.argv[2], "x") as output:
+    json.dump(evidence, output, indent=2)
+    output.write("\n")
+PYTHON
