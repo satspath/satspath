@@ -86,8 +86,12 @@ Set these environment variables before invoking the test.
 | `SATSPATH_LIGHTNING_SMOKE_TOKEN` | Local daemon Bearer token |
 
 ```sh
-cargo test -p satspathd --test e2e_daemon_flow live_testnet_lightning_handoffs_through_daemon -- --ignored
+bin/test-live-daemon-lightning /path/to/new-evidence.json
 ```
+
+A successful run writes its UTC timestamp, networks, amount, and results for
+quote, pay and send to the new evidence file. The artifact omits the daemon
+origin, token, alias, receiver key, payment hashes, invoices and QR payloads.
 
 ### Check the captured quote through the CLI
 
@@ -105,13 +109,6 @@ satspath check-handoff quote.json \
 This checks the quote's alias and verifies the invoice signature, receiver,
 amount, network and expiry. The daemon remains responsible for verifying the
 signed profile and fresh ownership proof before retrieval.
-
-Run the complete opt-in HTTP smoke from the repository root with
-`bin/test-live-daemon-lightning /path/to/new-evidence.json`. Configure the
-fixture variables above and provide the token through the local environment.
-A successful run writes its UTC timestamp, networks, amount, and results for
-quote, pay and send. The artifact omits the daemon origin, token, alias,
-receiver key, payment hashes, invoices and QR payloads.
 
 Live evidence requires a configured loopback daemon, an enrolled alias with a
 committed signed profile, a fresh published HTTPS method proof and a Testnet
