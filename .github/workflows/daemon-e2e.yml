@@ -7,6 +7,10 @@ on:
     branches: [main, develop]
   workflow_dispatch:
     inputs:
+      rehearse_public_release:
+        description: Gate and package Cargo and WASM without publishing
+        type: boolean
+        default: false
       ephemeral_lightning:
         description: Run only the HTTPS smoke test with a disposable Signet receiver
         type: boolean
@@ -96,7 +100,7 @@ jobs:
 
   daemon-flow:
     name: Daemon black-box flow
-    if: ${{ !inputs.ephemeral_lightning && !inputs.public_onchain_alias }}
+    if: ${{ !inputs.rehearse_public_release && !inputs.ephemeral_lightning && !inputs.public_onchain_alias }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -132,7 +136,7 @@ jobs:
 
   daemon-regtest-anchor:
     name: Daemon Catena anchor on Bitcoin Core regtest
-    if: ${{ !inputs.ephemeral_lightning && !inputs.public_onchain_alias }}
+    if: ${{ !inputs.rehearse_public_release && !inputs.ephemeral_lightning && !inputs.public_onchain_alias }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -285,12 +289,24 @@ jobs:
             jq -e '.status == "ark_handoff" and .amount_sats == 21000 and .resolution.dnssec_validated == true'
 
   public-acceptance:
-    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.ephemeral_lightning || inputs.public_onchain_alias != '') }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.rehearse_public_release && (inputs.ephemeral_lightning || inputs.public_onchain_alias != '') }}
     permissions:
       contents: read
     uses: ./.github/workflows/public-rail-acceptance.yml
     with:
       ephemeral_lightning_only: ${{ inputs.ephemeral_lightning }}
+      onchain_alias: ${{ inputs.public_onchain_alias }}
+      ark_alias: ${{ inputs.ark_alias }}
+      ark_operator_key: ${{ inputs.ark_operator_key }}
+
+
+  rehearse-public-release:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearse_public_release }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/publish.yml
+    with:
       onchain_alias: ${{ inputs.public_onchain_alias }}
       ark_alias: ${{ inputs.ark_alias }}
       ark_operator_key: ${{ inputs.ark_operator_key }}
