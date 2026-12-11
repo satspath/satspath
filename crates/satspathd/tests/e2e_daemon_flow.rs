@@ -794,6 +794,7 @@ async fn live_testnet_lightning_handoffs_through_daemon() {
         (1..100_000).contains(&amount),
         "use an amount below 100,000 sats"
     );
+    let evidence_path = env("SATSPATH_LIGHTNING_SMOKE_EVIDENCE");
     let token = env("SATSPATH_LIGHTNING_SMOKE_TOKEN");
 
     let http = Client::builder()
@@ -888,6 +889,35 @@ async fn live_testnet_lightning_handoffs_through_daemon() {
         Some(amount),
     )
     .expect("send invoice binds testnet, amount and expected receiver key");
+    for body in [&pay, &send] {
+        for flag in [
+            "moves_funds",
+            "signs_bitcoin_transactions",
+            "broadcasts_transactions",
+        ] {
+            assert_eq!(body["safety"][flag], false, "{flag}");
+        }
+    }
+    let evidence = json!({
+        "checked_at": chrono::Utc::now().to_rfc3339(),
+        "invoice_network": "testnet",
+        "daemon_network": status["network"],
+        "amount_sats": amount,
+        "checks": {
+            "quote": "alias, profile signature, address, receiver key, amount, network and freshness",
+            "pay": "validated invoice, matching quote and external wallet handoff",
+            "send": "validated invoice and preview-only handoff"
+        },
+        "moves_funds": false,
+        "signs_bitcoin_transactions": false,
+        "broadcasts_transactions": false
+    });
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(evidence_path)
+        .expect("create a new sanitized evidence file");
+    serde_json::to_writer_pretty(file, &evidence).expect("write sanitized evidence");
 }
 
 // ─── acceptance_: executable specs for unfinished rails ─────────────────────
