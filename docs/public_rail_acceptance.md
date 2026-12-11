@@ -48,6 +48,6 @@ ownership, fetches a fresh 2,500-sat invoice and passes a temporary quote to
 the expected alias, amount, invoice network and pinned receiver key and rejects
 an incompatible amount. The named CI regression also checks expired ownership,
 expired invoices and incompatible payer bounds. A manual run needs a built CLI
-at `SATSPATH_NATIVE_CLI` (the disposable script defaults to
+at the absolute path `SATSPATH_NATIVE_CLI` (the disposable script defaults to
 `target/debug/satspath`). The daemon-specific public evidence is tracked in
 [#205](https://github.com/satspath/satspath/issues/205).

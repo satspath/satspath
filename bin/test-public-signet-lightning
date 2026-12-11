@@ -3,6 +3,7 @@ set -euo pipefail
 
 tunnel=$1
 export SATSPATH_NATIVE_CLI=${SATSPATH_NATIVE_CLI:-${CARGO_TARGET_DIR:-target}/debug/satspath}
+SATSPATH_NATIVE_CLI=$(realpath "$SATSPATH_NATIVE_CLI")
 test -x "$SATSPATH_NATIVE_CLI"
 work=$(mktemp -d)
 prefix="satspath-signet-$(basename "$work")"

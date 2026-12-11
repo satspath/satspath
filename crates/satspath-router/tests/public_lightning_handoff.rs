@@ -129,6 +129,10 @@ async fn public_lightning_profile_and_invoice() -> Result<()> {
     };
     serde_json::to_writer(fixture.as_file(), &quote)?;
     let cli = std::env::var_os("SATSPATH_NATIVE_CLI").context("set SATSPATH_NATIVE_CLI")?;
+    ensure!(
+        std::path::Path::new(&cli).is_absolute(),
+        "SATSPATH_NATIVE_CLI must be an absolute path"
+    );
     let check = |amount: &str| {
         Command::new(&cli)
             .arg("check-handoff")
@@ -144,6 +148,7 @@ async fn public_lightning_profile_and_invoice() -> Result<()> {
                 &network,
             ])
             .output()
+            .context("start independent satspath check-handoff")
     };
     let output = check("2500")?;
     ensure!(
