@@ -648,7 +648,7 @@ mod tests {
     }
 
     #[test]
-    fn readiness_expiring_invoice_is_accepted_only_before_exact_expiry() {
+    fn readiness_invoice_requires_at_least_sixty_seconds_remaining() {
         let (wire, payee) = invoice(Currency::Bitcoin, Some(21_000_000), false);
         let end = wire
             .parse::<Bolt11Invoice>()
@@ -663,8 +663,9 @@ mod tests {
             bolt12: None,
             receiver_pubkey: Some(payee),
         };
-        assert!(validate_payload_at(&method, &wire, "mainnet", Some(21_000), end - 59).is_ok());
-        assert!(validate_payload_at(&method, &wire, "mainnet", Some(21_000), end - 1).is_ok());
+        assert!(validate_payload_at(&method, &wire, "mainnet", Some(21_000), end - 60).is_ok());
+        assert!(validate_payload_at(&method, &wire, "mainnet", Some(21_000), end - 59).is_err());
+        assert!(validate_payload_at(&method, &wire, "mainnet", Some(21_000), end - 1).is_err());
         assert!(validate_payload_at(&method, &wire, "mainnet", Some(21_000), end).is_err());
     }
 

@@ -7,16 +7,14 @@
 
 use anyhow::Result;
 use bitcoin::Network;
-use satspath_router::handoff::fmt_btc;
 use serde::Serialize;
-
-use super::qr::bitcoin_uri;
 
 use satspath_core::bip321::{parse_bip321, Bip321Instruction};
 use satspath_core::bip353::{
     resolve_bip353, resolve_bip353_with, Bip353Resolution, DnssecPolicy, DohTxtResolver,
     HickoryDnssecTxtResolver,
 };
+use satspath_core::sdk_handoff::{prepare_bip353_handoff_at, HandoffRail, HandoffRequest};
 
 /// Resolve and print a BIP-353 DNS payment instruction with local DNSSEC validation by default.
 ///
@@ -28,6 +26,7 @@ pub async fn cmd_dns_resolve(
     name: &str,
     json: bool,
     allow_insecure: bool,
+    dot: bool,
     onchain: Option<(u64, Network)>,
 ) -> Result<()> {
     if let Some((sats, _)) = onchain {
@@ -45,7 +44,11 @@ pub async fn cmd_dns_resolve(
         let resolver = DohTxtResolver::new();
         resolve_bip353_with(&resolver, name, policy, now).await
     } else {
-        let resolver = HickoryDnssecTxtResolver::new();
+        let resolver = if dot {
+            HickoryDnssecTxtResolver::over_tls()?
+        } else {
+            HickoryDnssecTxtResolver::new()
+        };
         resolve_bip353_with(&resolver, name, policy, now).await
     };
 
@@ -167,13 +170,20 @@ pub async fn cmd_dns_ark_handoff(
     let discovery = LiveArkAspClient::new(asp, network)
         .get_asp_discovery()
         .await?;
-    let handoff_uri = satspath_router::ark_receive::ark_handoff_from_bip353(
-        &resolution,
+    let request = HandoffRequest {
+        alias: name.into(),
         amount_sats,
         network,
-        pin,
+        rail: HandoffRail::Ark,
+    };
+    let handoff_uri = satspath_router::sdk_ark::prepare_ark_dns_handoff_at(
+        &request,
+        &resolution,
         &discovery,
-    )?;
+        pin,
+        chrono::Utc::now().timestamp(),
+    )?
+    .payment_uri;
     println!(
         "{}",
         serde_json::json!({
@@ -199,8 +209,15 @@ struct OnchainReport<'a> {
 pub async fn cmd_dns_silent_handoff(name: &str, amount_sats: u64, network: Network) -> Result<()> {
     satspath_core::validation::validate_amount_sats(amount_sats)?;
     let resolution = resolve_bip353(name).await?;
-    let address = resolution.silent_payment_address(amount_sats, network)?;
-    let handoff_uri = format!("bitcoin:?sp={address}&amount={}", fmt_btc(amount_sats));
+    let request = HandoffRequest {
+        alias: name.into(),
+        amount_sats,
+        network,
+        rail: HandoffRail::SilentPayment,
+    };
+    let handoff_uri =
+        prepare_bip353_handoff_at(&request, &resolution, chrono::Utc::now().timestamp())?
+            .payment_uri;
     println!(
         "{}",
         serde_json::json!({
@@ -220,13 +237,19 @@ fn onchain_report(
     network: Network,
     now: i64,
 ) -> Result<OnchainReport<'_>> {
-    let address = resolution.onchain_address_at(amount_sats, network, now)?;
+    let request = HandoffRequest {
+        alias: resolution.name.display.clone(),
+        amount_sats,
+        network,
+        rail: HandoffRail::Onchain,
+    };
+    let handoff = prepare_bip353_handoff_at(&request, resolution, now)?;
     Ok(OnchainReport {
         status: "onchain_handoff",
         resolution,
         amount_sats,
         network,
-        handoff_uri: bitcoin_uri(&address.to_string(), amount_sats),
+        handoff_uri: handoff.payment_uri,
     })
 }
 

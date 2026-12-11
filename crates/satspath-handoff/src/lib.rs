@@ -2,7 +2,9 @@
 use bech32::FromBase32;
 use bitcoin::{Address, Network};
 use lightning_invoice::Bolt11Invoice;
-use std::{str::FromStr, time::Duration};
+use std::str::FromStr;
+#[cfg(test)]
+use std::time::Duration;
 
 /// Maximum number of satoshis in Bitcoin's supply.
 pub const MAX_SATS: u64 = 21_000_000 * 100_000_000;
@@ -310,6 +312,22 @@ pub fn bolt11_bound(
     Ok(expiry)
 }
 
+/// Enforce the minimum remaining lifetime at the time of payment handoff.
+pub fn bolt11_handoff_expiry(invoice: &Bolt11Invoice, now: u64) -> Result<u64, String> {
+    let expiry = invoice
+        .expires_at()
+        .ok_or("invoice expiry unavailable")?
+        .as_secs();
+    let remaining = expiry
+        .checked_sub(now)
+        .filter(|remaining| *remaining > 0)
+        .ok_or("invoice has expired and cannot be paid")?;
+    if remaining < 60 {
+        return Err("invoice has less than 60 seconds remaining".into());
+    }
+    Ok(expiry)
+}
+
 fn verify_bolt11_terms(
     invoice: &Bolt11Invoice,
     sats: u64,
@@ -317,14 +335,10 @@ fn verify_bolt11_terms(
     now: u64,
 ) -> Result<u64, String> {
     let expected_msats = sats.checked_mul(1000).ok_or("amount overflow in msats")?;
-    let expiry = invoice.expires_at().ok_or("invoice expiry unavailable")?;
-    if invoice.network() != network
-        || invoice.amount_milli_satoshis() != Some(expected_msats)
-        || expiry <= Duration::from_secs(now)
-    {
-        return Err("invoice network, amount, or expiry mismatch".into());
+    if invoice.network() != network || invoice.amount_milli_satoshis() != Some(expected_msats) {
+        return Err("invoice network or amount mismatch".into());
     }
-    Ok(expiry.as_secs())
+    bolt11_handoff_expiry(invoice, now)
 }
 
 /// Read one canonical bigsize integer without reading past the supplied TLV bytes.

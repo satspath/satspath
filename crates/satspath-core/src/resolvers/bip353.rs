@@ -105,6 +105,7 @@ pub fn default_resolver_config() -> ResolverConfig {
             socket_addr: SocketAddr::new(ip, port),
             protocol: Protocol::Tcp,
             tls_dns_name: None,
+            tls_config: None,
             trust_negative_responses: false,
             bind_addr: None,
         });
@@ -112,6 +113,7 @@ pub fn default_resolver_config() -> ResolverConfig {
             socket_addr: SocketAddr::new(ip, port),
             protocol: Protocol::Udp,
             tls_dns_name: None,
+            tls_config: None,
             trust_negative_responses: false,
             bind_addr: None,
         });
@@ -907,6 +909,11 @@ impl HickoryDnssecTxtResolver {
             .expect("bundled DNS server addresses must be public")
     }
 
+    /// Resolve through Cloudflare's authenticated DNS-over-TLS endpoints.
+    pub fn over_tls() -> Result<Self> {
+        Self::with_config(ResolverConfig::cloudflare_tls(), root_trust_anchors())
+    }
+
     /// Construct a resolver with custom server configuration and trust anchors.
     /// Reject private or reserved DNS destinations before constructing any transport.
     pub fn with_config(config: ResolverConfig, anchor: TrustAnchor) -> Result<Self> {
@@ -922,7 +929,15 @@ impl HickoryDnssecTxtResolver {
         opts.validate = true;
         opts.attempts = 3;
         opts.timeout = std::time::Duration::from_secs(5);
-        let transport = DnssecResponseTransport::new(config.name_servers(), opts.clone());
+        let mut servers = config.name_servers().to_vec();
+        if let Some(tls) = config.client_config() {
+            for server in &mut servers {
+                if server.protocol.is_encrypted() && server.tls_config.is_none() {
+                    server.tls_config = Some(tls.clone());
+                }
+            }
+        }
+        let transport = DnssecResponseTransport::new(&servers, opts.clone());
         let client = RetryDnsHandle::new(transport, opts.attempts);
         Ok(Self::from_dns_handle(client, anchor))
     }

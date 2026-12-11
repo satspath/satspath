@@ -2104,3 +2104,171 @@ async fn readiness_udp_truncation_uses_tcp_and_dns_transport_errors_fail_closed(
     udp_task.abort();
     tcp_task.abort();
 }
+
+#[tokio::test]
+async fn dot_conceals_the_question_on_the_wire_and_requeries_after_expiry() {
+    use hickory_resolver::config::{NameServerConfig, Protocol, ResolverOpts, TlsClientConfig};
+    use std::sync::{
+        atomic::{AtomicU32, AtomicUsize, Ordering},
+        Mutex,
+    };
+    use std::time::Duration;
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::{TcpListener, TcpStream},
+        time::timeout,
+    };
+    use tokio_rustls::{
+        rustls::{pki_types::PrivatePkcs8KeyDer, ServerConfig},
+        TlsAcceptor,
+    };
+
+    let dns_host = "fixture-dns.example";
+    let cert = rcgen::generate_simple_self_signed(vec![dns_host.into()]).unwrap();
+    let certificate = cert.cert.der().clone();
+    let key = PrivatePkcs8KeyDer::from(cert.key_pair.serialize_der());
+    let acceptor = TlsAcceptor::from(Arc::new(
+        ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(vec![certificate.clone()], key.into())
+            .unwrap(),
+    ));
+    let fixture =
+        SignedDnssecFixture::build_at(&format!("bitcoin:{READINESS_ADDRESS}"), READINESS_TIME);
+    let dns_server = InProcessAuthoritativeDnssecServer::from_fixture(&fixture);
+    let upstream = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let upstream_addr = upstream.local_addr().unwrap();
+    let wire = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let wire_addr = wire.local_addr().unwrap();
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    let observer = Arc::clone(&captured);
+    let wire_task = tokio::spawn(async move {
+        while let Ok((inbound, _)) = wire.accept().await {
+            let observer = Arc::clone(&observer);
+            tokio::spawn(async move {
+                let outbound = TcpStream::connect(upstream_addr).await.unwrap();
+                let (mut client_reader, mut client_writer) = inbound.into_split();
+                let (mut server_reader, mut server_writer) = outbound.into_split();
+                let record_client_bytes = async {
+                    let mut chunk = [0; 4096];
+                    while let Ok(n) = client_reader.read(&mut chunk).await {
+                        if n == 0 {
+                            break;
+                        }
+                        observer.lock().unwrap().extend_from_slice(&chunk[..n]);
+                        if server_writer.write_all(&chunk[..n]).await.is_err() {
+                            break;
+                        }
+                    }
+                };
+                tokio::select! {
+                    _ = record_client_bytes => {},
+                    _ = tokio::io::copy(&mut server_reader, &mut client_writer) => {},
+                }
+            });
+        }
+    });
+
+    let txt_queries = Arc::new(AtomicUsize::new(0));
+    let observed_queries = Arc::clone(&txt_queries);
+    let owner = fixture.txt_owner.clone();
+    let owner_label = owner.to_ascii();
+    let tls_task = tokio::spawn(async move {
+        while let Ok((stream, _)) = upstream.accept().await {
+            let acceptor = acceptor.clone();
+            let dns_server = dns_server.clone();
+            let owner = owner.clone();
+            let observed_queries = Arc::clone(&observed_queries);
+            tokio::spawn(async move {
+                let Ok(mut stream) = acceptor.accept(stream).await else {
+                    return;
+                };
+                while let Ok(len) = stream.read_u16().await {
+                    let mut buffer = vec![0; usize::from(len)];
+                    stream.read_exact(&mut buffer).await.unwrap();
+                    let request = Message::from_vec(&buffer).unwrap();
+                    let question = &request.queries()[0];
+                    if question.name() == &owner && question.query_type() == RecordType::TXT {
+                        observed_queries.fetch_add(1, Ordering::Relaxed);
+                    }
+                    let response = dns_server.answer(&request).to_vec().unwrap();
+                    stream
+                        .write_u16(response.len().try_into().unwrap())
+                        .await
+                        .unwrap();
+                    stream.write_all(&response).await.unwrap();
+                }
+            });
+        }
+    });
+
+    let mut roots = rustls_legacy::RootCertStore::empty();
+    roots
+        .add(&rustls_legacy::Certificate(certificate.to_vec()))
+        .unwrap();
+    let client = rustls_legacy::ClientConfig::builder()
+        .with_safe_defaults()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let mut opts = ResolverOpts::default();
+    opts.timeout = Duration::from_secs(1);
+    let mut server = NameServerConfig::new(wire_addr, Protocol::Tls);
+    server.tls_dns_name = Some(dns_host.into());
+    server.tls_config = Some(TlsClientConfig(Arc::new(client)));
+
+    let clock = Arc::new(AtomicU32::new(READINESS_TIME));
+    let resolver_clock = Arc::clone(&clock);
+    let resolver = HickoryDnssecTxtResolver::with_dns_handle_and_clock(
+        DnssecResponseTransport::new(&[server.clone()], opts.clone()),
+        fixture.trust_anchor.clone(),
+        move || resolver_clock.load(Ordering::Relaxed),
+    );
+    let resolve_at =
+        |now| resolve_bip353_with(&resolver, READINESS_ALIAS, DnssecPolicy::Strict, now);
+    let first = timeout(
+        Duration::from_secs(5),
+        resolve_at(i64::from(READINESS_TIME)),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let expiry = first.expires_at().unwrap();
+    assert!(first.require_fresh_dnssec_at(expiry).is_err());
+    assert_eq!(txt_queries.load(Ordering::Relaxed), 1);
+    clock.store(u32::try_from(expiry).unwrap(), Ordering::Relaxed);
+    let refreshed = timeout(Duration::from_secs(5), resolve_at(expiry))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(refreshed.bitcoin_uri, first.bitcoin_uri);
+    assert!(refreshed.require_fresh_dnssec_at(expiry).is_ok());
+    assert_eq!(txt_queries.load(Ordering::Relaxed), 2);
+
+    server.tls_dns_name = Some("wrong-name.example".into());
+    let resolver = HickoryDnssecTxtResolver::with_dns_handle_and_clock(
+        DnssecResponseTransport::new(&[server], opts),
+        fixture.trust_anchor,
+        || READINESS_TIME,
+    );
+    assert!(
+        timeout(Duration::from_secs(5), resolver.query_txt(&owner_label))
+            .await
+            .unwrap()
+            .is_err()
+    );
+    assert_eq!(txt_queries.load(Ordering::Relaxed), 2);
+
+    let bytes = captured.lock().unwrap();
+    assert_eq!(
+        &bytes[..3],
+        &[0x16, 0x03, 0x01],
+        "expected a TLS ClientHello on the wire"
+    );
+    let plaintext_question = b"\x07rodrigo\x04user\x10_bitcoin-payment";
+    assert!(!bytes
+        .windows(plaintext_question.len())
+        .any(|part| part == plaintext_question));
+
+    wire_task.abort();
+    tls_task.abort();
+}

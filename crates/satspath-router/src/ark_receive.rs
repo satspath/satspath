@@ -125,42 +125,14 @@ pub(crate) fn ark_handoff_from_bip353_at(
     discovery: &crate::ark::ArkAspDiscovery,
     now: i64,
 ) -> Result<String> {
-    use satspath_core::bip321::{parse_bip321, Bip321Instruction};
-
-    resolution.require_fresh_dnssec_at(now)?;
-    satspath_core::validation::validate_amount_sats(amount_sats)?;
-    let parsed = parse_bip321(&resolution.bitcoin_uri)?;
-    let mut address = None;
-    for instruction in &parsed.instructions {
-        match instruction {
-            Bip321Instruction::ArkAddress { address: value } => address = Some(value),
-            Bip321Instruction::Unknown {
-                key,
-                required: false,
-                ..
-            } if matches!(key.as_str(), "label" | "message") => {}
-            _ => bail!("record contains additional payment instructions"),
-        }
-    }
-    let address = address.ok_or_else(|| anyhow::anyhow!("record has no Ark address"))?;
-    if let Some(amount) = parsed.amount_btc {
-        if satspath_handoff::btc_amount(&amount).map_err(anyhow::Error::msg)? != amount_sats {
-            bail!("published amount does not match request");
-        }
-    }
-    let info = discovery.info();
-    validate_ark_asp(address, info)?;
-    if info.pubkey.parse::<PublicKey>()? != pinned_operator {
-        bail!("discovered ASP does not match the configured operator key");
-    }
-    if crate::ark::ArkNetwork::from_asp_name(&info.network)? != network {
-        bail!("ASP network does not match the intended handoff network");
-    }
-    discovery.validate_vtxo_amount(amount_sats)?;
-    Ok(format!(
-        "bitcoin:?ark={address}&amount={}",
-        fmt_btc(amount_sats)
-    ))
+    satspath_core::sdk_ark::ark_handoff_from_bip353_at(
+        resolution,
+        amount_sats,
+        network,
+        pinned_operator,
+        discovery,
+        now,
+    )
 }
 
 /// Build an amount-bound wallet URI using validated ASP discovery state.
@@ -430,11 +402,7 @@ mod tests {
             boarding_descriptor_template: None,
             fees: None,
         };
-        let discovery = ArkAspDiscovery {
-            info,
-            vtxo_min_sats: 400,
-            vtxo_max_sats: Some(2_000),
-        };
+        let discovery = ArkAspDiscovery::new(info, 400, Some(2_000)).unwrap();
         let check = |res: &satspath_core::Bip353Resolution, amount, network, pin| {
             ark_handoff_from_bip353_at(res, amount, network, pin, &discovery, 1_700_000_299)
         };
@@ -445,8 +413,9 @@ mod tests {
         #[cfg(feature = "std")]
         {
             use satspath_core::sdk_handoff::{HandoffRail, HandoffRequest};
-            let mut mutinynet = discovery.clone();
-            mutinynet.info.network = "mutinynet".into();
+            let mut mutinynet_info = discovery.info().clone();
+            mutinynet_info.network = "mutinynet".into();
+            let mutinynet = ArkAspDiscovery::new(mutinynet_info, 400, Some(2_000)).unwrap();
             let request = HandoffRequest {
                 alias: "alice@example.com".into(),
                 amount_sats: 500,

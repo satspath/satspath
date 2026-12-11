@@ -1029,6 +1029,207 @@
       "expected": {
         "valid": false
       }
+    },
+    {
+      "id": "segwit-signet-receiver",
+      "kind": "rail_validation",
+      "input": {
+        "method": {
+          "type": "Onchain",
+          "label": "SegWit",
+          "network": "Signet",
+          "address": "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx"
+        },
+        "network": "Signet",
+        "amount_sats": 1000,
+        "as_of": 100
+      },
+      "expected": {
+        "valid": true
+      }
+    },
+    {
+      "id": "segwit-signet-not-testnet",
+      "kind": "rail_validation",
+      "input": {
+        "method": {
+          "type": "Onchain",
+          "label": "SegWit",
+          "network": "Signet",
+          "address": "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx"
+        },
+        "network": "Testnet",
+        "amount_sats": 1000,
+        "as_of": 100
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "id": "silent-signet-receiver",
+      "kind": "rail_validation",
+      "input": {
+        "method": {
+          "type": "Onchain",
+          "label": "Silent Payment",
+          "network": "Signet",
+          "silent_payment_pubkey": "tsp1qqfumuen7l8wthtz45p3ftn58pvrs9xlumvkuu2xet8egzkcklqtesqkxq3legs0d04knq32qd62uqlxct3mcujuvau7202avpxu4cuy7u5mdxur5"
+        },
+        "network": "Signet",
+        "amount_sats": 1000,
+        "as_of": 100
+      },
+      "expected": {
+        "valid": true
+      }
+    },
+    {
+      "id": "silent-signet-not-testnet",
+      "kind": "rail_validation",
+      "input": {
+        "method": {
+          "type": "Onchain",
+          "label": "Silent Payment",
+          "network": "Signet",
+          "silent_payment_pubkey": "tsp1qqfumuen7l8wthtz45p3ftn58pvrs9xlumvkuu2xet8egzkcklqtesqkxq3legs0d04knq32qd62uqlxct3mcujuvau7202avpxu4cuy7u5mdxur5"
+        },
+        "network": "Testnet",
+        "amount_sats": 1000,
+        "as_of": 100
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "id": "bolt11-mainnet-not-signet",
+      "kind": "rail_validation",
+      "input": {
+        "method": {
+          "type": "Lightning",
+          "label": "BOLT11",
+          "bolt12": "lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh"
+        },
+        "network": "Signet",
+        "amount_sats": 250000,
+        "as_of": 1496314658
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "id": "bolt11-payable-at-sixty-seconds",
+      "kind": "rail_validation",
+      "input": {
+        "method": {
+          "type": "Lightning",
+          "label": "BOLT11",
+          "bolt12": "lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh"
+        },
+        "network": "Mainnet",
+        "amount_sats": 250000,
+        "as_of": 1496314658
+      },
+      "expected": {
+        "valid": true
+      }
+    },
+    {
+      "id": "bolt11-rejected-at-fifty-nine-seconds",
+      "kind": "rail_validation",
+      "input": {
+        "method": {
+          "type": "Lightning",
+          "label": "BOLT11",
+          "bolt12": "lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh"
+        },
+        "network": "Mainnet",
+        "amount_sats": 250000,
+        "as_of": 1496314659
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "id": "bolt12-mainnet-receiver",
+      "kind": "rail_validation",
+      "input": {
+        "method": {
+          "type": "Bolt12",
+          "label": "offer",
+          "offer": "lno1pcqk293pqfumuen7l8wthtz45p3ftn58pvrs9xlumvkuu2xet8egzkcklqtes6r6ryy",
+          "network": "Mainnet",
+          "minimum_amount_sats": null,
+          "issuer_pubkey": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+        },
+        "network": "Mainnet",
+        "amount_sats": 1000,
+        "as_of": 100
+      },
+      "expected": {
+        "valid": true
+      }
+    },
+    {
+      "id": "bolt12-mainnet-not-signet",
+      "kind": "rail_validation",
+      "input": {
+        "method": {
+          "type": "Bolt12",
+          "label": "offer",
+          "offer": "lno1pcqk293pqfumuen7l8wthtz45p3ftn58pvrs9xlumvkuu2xet8egzkcklqtes6r6ryy",
+          "network": "Mainnet",
+          "minimum_amount_sats": null,
+          "issuer_pubkey": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+        },
+        "network": "Signet",
+        "amount_sats": 1000,
+        "as_of": 100
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "id": "ark-receiver-metadata",
+      "kind": "rail_validation",
+      "input": {
+        "method": {
+          "type": "Ark",
+          "label": "Ark",
+          "server": "https://ark.example.com",
+          "pubkey": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+          "expires_at": 101
+        },
+        "network": "Mainnet",
+        "amount_sats": 1000,
+        "as_of": 100
+      },
+      "expected": {
+        "valid": true
+      }
+    },
+    {
+      "id": "ark-expired-receiver-metadata",
+      "kind": "rail_validation",
+      "input": {
+        "method": {
+          "type": "Ark",
+          "label": "Ark",
+          "server": "https://ark.example.com",
+          "pubkey": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+          "expires_at": 101
+        },
+        "network": "Mainnet",
+        "amount_sats": 1000,
+        "as_of": 101
+      },
+      "expected": {
+        "valid": false
+      }
     }
   ]
 }

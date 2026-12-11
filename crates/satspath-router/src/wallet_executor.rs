@@ -1371,9 +1371,9 @@ pub async fn execute_quote_handoff(
         return Ok(HandoffExecutionReceipt::Lightning(receipt));
     }
 
-    Err(SatsPathError::ValidationError(format!(
-        "unsupported handoff payload scheme for direct WalletExecutor settlement: {trimmed}"
-    )))
+    Err(SatsPathError::ValidationError(
+        "unsupported handoff payload scheme for direct WalletExecutor settlement".into(),
+    ))
 }
 
 /// Decode and verify a BOLT11 invoice against an exact satoshi amount and network.
@@ -1418,11 +1418,8 @@ fn validate_handoff_bolt11(
             expected_msats, invoice_msats
         )));
     }
-    if invoice.is_expired() {
-        return Err(SatsPathError::ValidationError(
-            "BOLT11 validation failed: invoice has expired and cannot be paid".into(),
-        ));
-    }
+    satspath_handoff::bolt11_handoff_expiry(&invoice, chrono::Utc::now().timestamp().max(0) as u64)
+        .map_err(SatsPathError::ValidationError)?;
     Ok(invoice)
 }
 

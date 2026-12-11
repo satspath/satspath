@@ -35,21 +35,8 @@ pub mod sdk_handoff {
         )
         .await
         .map_err(|error| HandoffError::Rejected(SatsPathError::Bip353(error.to_string())))?;
-        let expires_at = i64::try_from(handoff.expires_at).map_err(|_| {
-            HandoffError::Rejected(SatsPathError::Bip353(
-                "invalid BOLT12 handoff expiry".into(),
-            ))
-        })?;
-        Ok(PreparedHandoff {
-            alias: handoff.alias,
-            network: handoff.network,
-            amount_sats: handoff.amount_sats,
-            rail: HandoffRail::Bolt12,
-            payment_uri: handoff.invoice,
-            proof: HandoffProof::Dnssec {
-                dns_name: handoff.dns_name,
-                expires_at,
-            },
-        })
+        handoff
+            .into_prepared()
+            .map_err(|error| HandoffError::Rejected(SatsPathError::Bip353(error.to_string())))
     }
 }

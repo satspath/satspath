@@ -54,7 +54,7 @@ pub use types::{
     LIGHTNING_THRESHOLD_SATS, ONCHAIN_FEE_BUFFER, ONCHAIN_FEE_THRESHOLD_SAT_VB,
 };
 
-/// Initialize the WASM module (better panic messages in JS console).
+/// Initialize the WASM module. The optional panic hook enables console diagnostics.
 /// Call once at startup in Node.js: `init()`.
 #[wasm_bindgen(start)]
 pub fn initialize() {

@@ -70,6 +70,32 @@ export interface Bip353Handoff extends Bip353HandoffRequest {
     payment_uri: string;
     proof: { source: "dnssec"; dns_name: string; expires_at: number };
 }
+
+"#;
+
+#[cfg(feature = "signed-profile-handoff")]
+#[wasm_bindgen(typescript_custom_section)]
+const EXTENDED_HANDOFF_TYPES: &str = r#"
+export interface ArkHandoffRequest {
+    alias: string;
+    amount_sats: number;
+    network: "testnet" | "signet" | "regtest" | "mutinynet";
+    rail: "ark";
+}
+export interface ArkHandoff extends ArkHandoffRequest {
+    payment_uri: string;
+    proof: { source: "dnssec"; dns_name: string; expires_at: number };
+}
+export interface Bolt12HandoffRequest {
+    alias: string;
+    amount_sats: number;
+    network: "testnet" | "signet" | "regtest";
+    rail: "bolt12";
+}
+export interface Bolt12Handoff extends Bolt12HandoffRequest {
+    payment_uri: string;
+    proof: { source: "dnssec"; dns_name: string; expires_at: number };
+}
 "#;
 
 #[wasm_bindgen]
@@ -78,6 +104,20 @@ extern "C" {
     pub type JsBip353HandoffRequest;
     #[wasm_bindgen(typescript_type = "Bip353Handoff")]
     pub type JsBip353Handoff;
+}
+
+#[cfg(feature = "signed-profile-handoff")]
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(typescript_type = "ArkHandoffRequest")]
+    pub type JsArkHandoffRequest;
+    #[wasm_bindgen(typescript_type = "ArkHandoff")]
+    pub type JsArkHandoff;
+
+    #[wasm_bindgen(typescript_type = "Bolt12HandoffRequest")]
+    pub type JsBolt12HandoffRequest;
+    #[wasm_bindgen(typescript_type = "Bolt12Handoff")]
+    pub type JsBolt12Handoff;
 }
 
 #[wasm_bindgen]
@@ -118,9 +158,105 @@ impl Bip353Resolver {
         let output = serde_json::to_string(&handoff).map_err(|error| error.to_string())?;
         Ok(js_sys::JSON::parse(&output)?.unchecked_into())
     }
+
+    /// Resolve an Ark address and bind it to a caller-configured ASP and operator pin.
+    #[cfg(all(feature = "signed-profile-handoff", feature = "ark"))]
+    pub async fn prepare_ark_handoff_async(
+        &self,
+        request: JsArkHandoffRequest,
+        asp_base_url: &str,
+        operator_pin: &str,
+    ) -> Result<JsArkHandoff, JsValue> {
+        use satspath_core::{
+            sdk_ark::{self, ArkAspDiscovery, ArkNetwork},
+            validation::validate_compressed_pubkey,
+        };
+        let request: HandoffRequest<ArkNetwork> = decode_request(request.as_ref())?;
+        sdk_ark::validate_request(&request).map_err(|error| invalid_request(&error.to_string()))?;
+        validate_compressed_pubkey(operator_pin)
+            .map_err(|error| invalid_request(&error.to_string()))?;
+        let pin = operator_pin
+            .parse()
+            .map_err(|_| invalid_request("invalid ASP operator key"))?;
+        let endpoint = ark_info_endpoint(asp_base_url).map_err(|error| invalid_request(&error))?;
+        let resolution = resolve(&request.alias)
+            .await
+            .map_err(|code| bip353_error(&format!("{code:?}"), None))?;
+        let response = crate::resolver::fetch_public_response(&endpoint, "Ark ASP")
+            .await
+            .map_err(|error| bip353_error("ArkDiscoveryFailed", Some(&error)))?;
+        if !response.ok() {
+            return Err(bip353_error("ArkDiscoveryFailed", None));
+        }
+        let body = crate::browser_fetch::read_limited(&response, 64 * 1024)
+            .await
+            .map_err(|error| bip353_error("ArkDiscoveryFailed", Some(&error)))?;
+        let discovery = ArkAspDiscovery::from_arkd_json(&body)
+            .map_err(|_| bip353_error("ArkDiscoveryFailed", Some("invalid ASP discovery")))?;
+        let handoff = sdk_ark::prepare_ark_dns_handoff_at(
+            &request,
+            &resolution,
+            &discovery,
+            pin,
+            crate::handoff::current_time(),
+        )
+        .map_err(|error| rejected(&error.to_string()))?;
+        Ok(to_js_handoff(&handoff)?.unchecked_into())
+    }
+
+    /// Deliver a standard test-network BOLT12 invoice via a configured gateway.
+    #[cfg(all(feature = "signed-profile-handoff", feature = "bolt12"))]
+    pub async fn prepare_bolt12_handoff_async(
+        &self,
+        request: JsBolt12HandoffRequest,
+        gateway_base_url: &str,
+    ) -> Result<JsBolt12Handoff, JsValue> {
+        use satspath_core::{bolt12::parse_bolt12_invoice, sdk_bolt12};
+        let request = decode_handoff_request(request.as_ref())?;
+        if request.rail != HandoffRail::Bolt12 {
+            return Err(bip353_error("UnsupportedRail", None));
+        }
+        sdk_bolt12::test_chain(request.network)
+            .map_err(|error| invalid_request(&error.to_string()))?;
+        satspath_core::validation::validate_amount_sats(request.amount_sats)
+            .map_err(|error| invalid_request(&error.to_string()))?;
+        let resolution = resolve(&request.alias)
+            .await
+            .map_err(|code| bip353_error(&format!("{code:?}"), None))?;
+        let offer = sdk_bolt12::checked_offer(
+            &resolution,
+            request.amount_sats,
+            request.network,
+            crate::handoff::current_time(),
+        )
+        .map_err(|error| rejected(&error.to_string()))?;
+        let invoice = crate::bolt12::fetch_bolt12_invoice(
+            &offer.offer,
+            request.amount_sats,
+            gateway_base_url,
+        )
+        .await
+        .map_err(|error| bip353_error("Bolt12GatewayFailed", Some(&error)))?;
+        let invoice =
+            parse_bolt12_invoice(&invoice).map_err(|error| rejected(&error.to_string()))?;
+        let handoff = sdk_bolt12::prepare_bolt12_dns_handoff_at(
+            &resolution,
+            &invoice,
+            request.amount_sats,
+            request.network,
+            crate::handoff::current_time(),
+        )
+        .and_then(|handoff| handoff.into_prepared())
+        .map_err(|error| rejected(&error.to_string()))?;
+        Ok(to_js_handoff(&handoff)?.unchecked_into())
+    }
 }
 
 pub(crate) fn decode_handoff_request(request: &JsValue) -> Result<HandoffRequest, JsValue> {
+    decode_request(request)
+}
+
+fn decode_request<T: serde::de::DeserializeOwned>(request: &JsValue) -> Result<T, JsValue> {
     let json =
         js_sys::JSON::stringify(request).map_err(|_| bip353_error("InvalidRequest", None))?;
     serde_json::from_str(
@@ -129,6 +265,48 @@ pub(crate) fn decode_handoff_request(request: &JsValue) -> Result<HandoffRequest
             .ok_or_else(|| bip353_error("InvalidRequest", None))?,
     )
     .map_err(|error| bip353_error("InvalidRequest", Some(&error.to_string())))
+}
+
+#[cfg(all(feature = "signed-profile-handoff", feature = "ark"))]
+fn ark_info_endpoint(base: &str) -> Result<url::Url, String> {
+    satspath_core::ark::validate_ark_server_url(base).map_err(|error| error.to_string())?;
+    crate::ssrf::validate_url(base)?;
+    let mut endpoint = url::Url::parse(base).map_err(|_| "invalid ASP URL")?;
+    if endpoint.query().is_some() {
+        return Err("ASP base URL must not contain a query".into());
+    }
+    endpoint
+        .path_segments_mut()
+        .map_err(|_| "invalid ASP base URL")?
+        .pop_if_empty()
+        .extend(["v1", "info"]);
+    Ok(endpoint)
+}
+
+#[cfg(all(
+    feature = "signed-profile-handoff",
+    any(feature = "ark", feature = "bolt12")
+))]
+fn invalid_request(message: &str) -> JsValue {
+    bip353_error("InvalidRequest", Some(message))
+}
+
+#[cfg(all(
+    feature = "signed-profile-handoff",
+    any(feature = "ark", feature = "bolt12")
+))]
+fn rejected(message: &str) -> JsValue {
+    bip353_error("HandoffRejected", Some(message))
+}
+
+#[cfg(all(
+    feature = "signed-profile-handoff",
+    any(feature = "ark", feature = "bolt12")
+))]
+fn to_js_handoff(handoff: &impl Serialize) -> Result<JsValue, JsValue> {
+    let output =
+        serde_json::to_string(handoff).map_err(|_| rejected("handoff serialization failed"))?;
+    js_sys::JSON::parse(&output)
 }
 
 pub(crate) fn bip353_error(code: &str, message: Option<&str>) -> JsValue {

@@ -8,7 +8,7 @@ description = "WASM bindings for SatsPath — minimal crypto, resolver, and rout
 crate-type = ["cdylib", "rlib"]
 
 [features]
-default = ["console_error_panic_hook", "bip353", "ark", "bolt12"]
+default = ["bip353", "ark", "bolt12"]
 bip353 = ["dep:dnssec-prover"]
 signed-profile-handoff = ["bip353"]
 ark = []

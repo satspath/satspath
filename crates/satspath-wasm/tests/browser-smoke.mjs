@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -13,10 +13,22 @@ const nativeCli = process.env.SATSPATH_NATIVE_CLI;
 const browserHome = await mkdtemp(join(tmpdir(), "satspath-browser-"));
 
 let nativeVectors = [];
+const privateCanary = "nsec1-satspath-diagnostics-fixture";
 
 const html = `<!doctype html><meta charset="utf-8"><script type="module">
   const fetchLocal = window.fetch.bind(window);
   const check = (condition, description) => { if (!condition) throw new Error(description); };
+  const diagnosticMessages = [];
+  for (const level of ["log", "debug", "info", "warn", "error"]) {
+    const original = console[level].bind(console);
+    console[level] = (...args) => {
+      diagnosticMessages.push(args.map(value => typeof value === "object"
+        ? JSON.stringify(value) ?? String(value) : String(value)).join(" "));
+      original(...args);
+    };
+  }
+  window.addEventListener("error", event => diagnosticMessages.push(event.message));
+  window.addEventListener("unhandledrejection", event => diagnosticMessages.push(String(event.reason)));
   try {
     const {
       default: init, Bip353Resolver, ChainResolver, derive_identity_keypair_from_seed, quote, sign_profile_json,
@@ -100,6 +112,22 @@ const html = `<!doctype html><meta charset="utf-8"><script type="module">
       JSON.stringify(packet) === JSON.stringify(dnsRequests[0])),
       "amount changes must not change the DNS question or payload");
 
+    if (${signedProfileBuild}) {
+      const typedDns = new Bip353Resolver();
+      const arkRequest = {alias, amount_sats: 21000, network: "mutinynet", rail: "ark"};
+      const bolt12Request = {alias, amount_sats: 2500, network: "bitcoin", rail: "bolt12"};
+      const operatorPin = "03301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127a";
+      await typedDns.prepare_ark_handoff_async(arkRequest, "https://localhost", operatorPin).then(
+        () => { throw new Error("browser accepted a private Ark ASP"); },
+        error => check(error?.code === "InvalidRequest", "private Ark ASP must fail before lookup"),
+      );
+      await typedDns.prepare_bolt12_handoff_async(bolt12Request, "https://gateway.example.com").then(
+        () => { throw new Error("browser accepted a mainnet BOLT12 DNS handoff"); },
+        error => check(error?.code === "InvalidRequest", "BOLT12 mainnet must fail before lookup"),
+      );
+      check(dnsRequests.length === 4, "rejected handoff attempted a DNS lookup");
+    }
+
     const chain = new ChainResolver();
     const registry = chain.local_registry;
     registry.add_profile(JSON.stringify(signed));
@@ -170,6 +198,18 @@ const html = `<!doctype html><meta charset="utf-8"><script type="module">
     check((await quote(alias, 1)).status === "ok" && externalLookups === 4,
       "legacy .json endpoint should only be used after HTTP 404");
 
+    let rejected = false;
+    const privateCanary = ${JSON.stringify(privateCanary)};
+    try {
+      registry.add_profile(privateCanary);
+    } catch (error) {
+      rejected = true;
+      check(!String(error).includes(privateCanary), "browser error exposed rejected input");
+    }
+    check(rejected, "malformed private input should be rejected");
+    check(diagnosticMessages.every(message =>
+      [address, signed.signature, privateCanary].every(marker => !message.includes(marker))),
+      "browser diagnostics exposed address, profile data, or rejected private input");
     await fetchLocal("/result", {method: "POST", body: "ok"});
   } catch (error) {
     await fetchLocal("/result", {method: "POST", body: error.stack ?? String(error)});
@@ -228,6 +268,12 @@ try {
     await writeFile(sender, JSON.stringify({ onchain: true, lightning: false }));
     await mkdir(env.SATSPATH_DIR);
     call(["import"], JSON.stringify(fixture));
+    assert.throws(() => call(["import"], privateCanary), error => {
+      assert.equal(error.status, 1);
+      assert.ok(!error.stdout.includes(privateCanary) && !error.stderr.includes(privateCanary),
+        "native CLI diagnostics exposed rejected input");
+      return true;
+    });
     const alias = fixture.profile.alias;
     const requests = [
       [alias, 1, "regtest", true],
@@ -260,7 +306,11 @@ try {
   const browser = spawn(chromium, [
     "--headless", "--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu",
     `--user-data-dir=${browserHome}`, `http://127.0.0.1:${server.address().port}/`,
-  ], { stdio: ["ignore", "ignore", "pipe"] });
+  ], { stdio: ["ignore", "pipe", "pipe"] });
+  let browserOutput = "";
+  browser.stdout.setEncoding("utf8").on("data", (chunk) => {
+    browserOutput = (browserOutput + chunk).slice(-4000);
+  });
   let browserErrors = "";
   browser.stderr.setEncoding("utf8").on("data", (chunk) => {
     browserErrors = (browserErrors + chunk).slice(-4000);
@@ -283,6 +333,11 @@ try {
       await closed;
     }
   }
+  assert.ok(!browserOutput.includes(privateCanary) && !browserErrors.includes(privateCanary),
+    "browser process diagnostics exposed rejected private input");
+  const profileEntries = await readdir(browserHome, { recursive: true });
+  assert.ok(!profileEntries.some(name => name.endsWith(".dmp")),
+    "browser smoke unexpectedly generated a crash dump");
 } catch (error) {
   smokeFailed = true;
   throw error;

@@ -2,6 +2,7 @@
 //! verification, and settlement handoff structures (Issue #155).
 
 use super::*;
+use bitcoin::Network;
 
 const ASP_PUBKEY: &str = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798";
 const RECEIVER_PUBKEY: &str = "03c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5";
@@ -888,7 +889,7 @@ async fn readiness_ark_discovery_failure_or_rotation_cannot_prepare_a_handoff() 
         .await;
     let changed = client.get_asp_discovery().await.unwrap();
     assert!(changed
-        .info
+        .info()
         .estimate_transfer_fee(request.amount_sats)
         .is_err());
     assert!(
