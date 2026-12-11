@@ -304,7 +304,7 @@ mod tests {
     #[test]
     fn receive_view_validates_final_pointer_and_amount() {
         let dir = tempfile::tempdir().unwrap();
-        let state = test_state(dir.path());
+        let mut state = test_state(dir.path());
         let mut wallet = load_or_create_identity(dir.path()).unwrap();
         wallet.alias = Some("alice@example.com".into());
         wallet.lightning_address = Some("alice@example.com".into());
@@ -365,6 +365,27 @@ mod tests {
             onchain.payload,
             format!("bitcoin:{address}?amount=0.00021000")
         );
+
+        state.network = "mainnet".into();
+        wallet.onchain_address =
+            Some(bitcoin::Address::p2wpkh(&pubkey, bitcoin::Network::Bitcoin).to_string());
+        save_wallet(dir.path(), &wallet).unwrap();
+        let mainnet = receive_view(
+            &state,
+            ReceiveRequest {
+                rail: Some("onchain".into()),
+                amount_sats: Some(1_000),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            mainnet.payload,
+            format!(
+                "bitcoin:{}?amount=0.00001000",
+                wallet.onchain_address.unwrap()
+            )
+        );
+        assert!(mainnet.qr_svg.starts_with("<svg"));
     }
 
     #[tokio::test]

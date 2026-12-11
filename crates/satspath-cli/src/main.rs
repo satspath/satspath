@@ -266,6 +266,21 @@ enum Command {
         command: WalletCommand,
     },
 
+    /// Show an amount-bound QR from the local daemon receiver profile
+    Receive {
+        /// Amount to request, in sats
+        amount_sats: u64,
+        /// Receive rail configured in the daemon profile
+        #[arg(long, value_parser = ["onchain", "ark"])]
+        rail: Option<String>,
+        /// Local satspathd port
+        #[arg(long, default_value_t = 9737)]
+        port: u16,
+        /// Emit the payment URI and rail as JSON
+        #[arg(long)]
+        json: bool,
+    },
+
     /// Launch the minimal, private "Receive" web UI on localhost
     Web {
         /// Port to serve on (127.0.0.1 only)
@@ -839,6 +854,12 @@ async fn main() -> Result<()> {
                 json,
             } => commands::cmd_wallet_receive(&alias, amount_sats, json).await?,
         },
+        Command::Receive {
+            amount_sats,
+            rail,
+            port,
+            json,
+        } => commands::cmd_receive(amount_sats, rail.as_deref(), port, json).await?,
         Command::Web { port } => commands::cmd_web(port)?,
         Command::Demo => commands::cmd_demo().await?,
     }
