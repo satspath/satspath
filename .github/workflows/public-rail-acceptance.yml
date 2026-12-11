@@ -43,20 +43,20 @@ permissions:
 
 jobs:
   public-rails:
-    if: ${{ !inputs.ephemeral_lightning_only && (github.event_name != 'schedule' || vars.SATSPATH_PUBLIC_SMOKE_ENABLED == 'true') }}
+    if: ${{ !inputs.ephemeral_lightning_only && (github.event_name != 'schedule' || (vars.SATSPATH_PUBLIC_SMOKE_ENABLED || 'true') == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     outputs:
       lightning_configured: ${{ steps.fixtures.outputs.lightning_configured }}
     env:
       SATSPATH_NATIVE_CLI: ${{ github.workspace }}/target/debug/satspath
-      SATSPATH_LIVE_ONCHAIN_ALIAS: ${{ inputs.onchain_alias || vars.SATSPATH_LIVE_ONCHAIN_ALIAS }}
+      SATSPATH_LIVE_ONCHAIN_ALIAS: ${{ inputs.onchain_alias || vars.SATSPATH_LIVE_ONCHAIN_ALIAS || 'signet-onchain@satspath.com' }}
       SATSPATH_LIVE_LIGHTNING_ALIAS: ${{ inputs.lightning_alias || vars.SATSPATH_LIVE_LIGHTNING_ALIAS }}
       SATSPATH_LIVE_LIGHTNING_ADDRESS: ${{ inputs.lightning_address || vars.SATSPATH_LIVE_LIGHTNING_ADDRESS }}
       SATSPATH_LIVE_LIGHTNING_RECEIVER_KEY: ${{ inputs.lightning_receiver_key || vars.SATSPATH_LIVE_LIGHTNING_RECEIVER_KEY }}
       SATSPATH_LIVE_LIGHTNING_NETWORK: ${{ inputs.lightning_network || vars.SATSPATH_LIVE_LIGHTNING_NETWORK || 'signet' }}
-      SATSPATH_LIVE_ARK_ALIAS: ${{ inputs.ark_alias || vars.SATSPATH_LIVE_ARK_ALIAS }}
-      SATSPATH_LIVE_ARK_OPERATOR_KEY: ${{ inputs.ark_operator_key || vars.SATSPATH_LIVE_ARK_OPERATOR_KEY }}
+      SATSPATH_LIVE_ARK_ALIAS: ${{ inputs.ark_alias || vars.SATSPATH_LIVE_ARK_ALIAS || 'mutinynet-ark@satspath.com' }}
+      SATSPATH_LIVE_ARK_OPERATOR_KEY: ${{ inputs.ark_operator_key || vars.SATSPATH_LIVE_ARK_OPERATOR_KEY || '03301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127a' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
