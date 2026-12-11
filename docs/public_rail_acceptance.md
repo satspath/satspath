@@ -1,22 +1,23 @@
 # Public rail acceptance
 
-Configure these repository variables for the scheduled checks and package
-publication. The manual Public Rail Acceptance run also accepts public fixture
-values as workflow inputs.
+Scheduled checks and package publication use the public Signet and Mutinynet
+fixtures by default. These repository variables replace the defaults. Manual
+Public Rail Acceptance inputs take precedence over repository variables.
 
 | Variable | Expected fixture | Required |
 | --- | --- | --- |
-| `SATSPATH_LIVE_ONCHAIN_ALIAS` | Public DNSSEC-authenticated BIP-353 name with a Signet address that accepts 21,000 sats | Yes |
-| `SATSPATH_LIVE_ARK_ALIAS` | Public DNSSEC-authenticated Ark name for Mutinynet that accepts 21,000 sats | Yes |
-| `SATSPATH_LIVE_ARK_OPERATOR_KEY` | Independent compressed public key of the Mutinynet ASP operator | Yes |
+| `SATSPATH_LIVE_ONCHAIN_ALIAS` | Public DNSSEC-authenticated BIP-353 name with a Signet address that accepts 21,000 sats | Uses the bundled fixture when unset |
+| `SATSPATH_LIVE_ARK_ALIAS` | Public DNSSEC-authenticated Ark name for Mutinynet that accepts 21,000 sats | Uses the bundled fixture when unset |
+| `SATSPATH_LIVE_ARK_OPERATOR_KEY` | Independent compressed public key of the Mutinynet ASP operator | Uses the bundled fixture when unset |
 | `SATSPATH_LIVE_LIGHTNING_ALIAS` | Public HTTPS SatsPath profile with a verified Lightning Address method. The matching method leaves `lnurl` and `bolt12` unset. | With persistent Lightning |
 | `SATSPATH_LIVE_LIGHTNING_ADDRESS` | The profile's Lightning Address with a test-network LNURL endpoint that accepts 2,500 sats | With persistent Lightning |
 | `SATSPATH_LIVE_LIGHTNING_RECEIVER_KEY` | Independently known public key of the testnet Lightning receiver | With persistent Lightning |
 | `SATSPATH_LIVE_LIGHTNING_NETWORK` | BOLT11 network. Defaults to `signet` and also accepts `testnet`. | Optional |
 
-Set `SATSPATH_PUBLIC_SMOKE_ENABLED=true` after the fixtures are published to run
-the same checks nightly. The workflow reports missing variables before building
-the clients. Each rail has a separate check. The Lightning test identifies
+The public default aliases are `signet-onchain@satspath.com` and
+`mutinynet-ark@satspath.com`. The Ark operator key is pinned in the workflow
+and recorded in the [public pilot evidence](evidence/2026-12-10-bilateral-wallet-pilot/evidence.json).
+Set `SATSPATH_PUBLIC_SMOKE_ENABLED=false` to pause scheduled checks. Each rail has a separate check. The Lightning test identifies
 failures during HTTPS discovery, ownership verification, and invoice handling.
 After a rail check fails, the workflow also prints public DS and TXT counts
 for the configured DNS names. The native DNSSEC validation determines whether
@@ -62,8 +63,7 @@ Repeat with an invalid on-chain alias while keeping the Ark inputs fixed.
 Confirm the on-chain check fails, both package jobs are skipped, and no
 release artifacts appear. The publish jobs require a published release event.
 
-The nightly is scheduled at 04:20 UTC and needs
-`SATSPATH_PUBLIC_SMOKE_ENABLED=true` plus the fixtures in the table above.
+The nightly is scheduled at 04:20 UTC and uses the same fixture defaults.
 Verify the scheduled run with
 `gh run list --workflow public-rail-acceptance.yml --event schedule`
 and inspect its rail results before counting it as nightly evidence.
