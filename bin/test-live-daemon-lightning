@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export SATSPATH_LIGHTNING_SMOKE_EVIDENCE
+SATSPATH_LIGHTNING_SMOKE_EVIDENCE=$(realpath -m "${1:?usage: bin/test-live-daemon-lightning NEW_EVIDENCE_JSON}")
+for name in URL ALIAS ADDRESS RECEIVER_KEY AMOUNT_SATS TOKEN; do
+  key=SATSPATH_LIGHTNING_SMOKE_$name
+  if [[ -z "${!key:-}" ]]; then
+    printf 'Missing required fixture variable %s\n' "$key" >&2
+    exit 2
+  fi
+done
+test ! -e "$SATSPATH_LIGHTNING_SMOKE_EVIDENCE"
+cargo test -p satspathd --test e2e_daemon_flow \
+  -- --ignored --exact live_testnet_lightning_handoffs_through_daemon

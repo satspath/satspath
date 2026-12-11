@@ -105,3 +105,15 @@ satspath check-handoff quote.json \
 This checks the quote's alias and verifies the invoice signature, receiver,
 amount, network and expiry. The daemon remains responsible for verifying the
 signed profile and fresh ownership proof before retrieval.
+
+Run the complete opt-in HTTP smoke from the repository root with
+`bin/test-live-daemon-lightning /path/to/new-evidence.json`. Configure the
+fixture variables above and provide the token through the local environment.
+A successful run writes its UTC timestamp, networks, amount, and results for
+quote, pay and send. The artifact omits the daemon origin, token, alias,
+receiver key, payment hashes, invoices and QR payloads.
+
+Live evidence requires a configured loopback daemon, an enrolled alias with a
+committed signed profile, a fresh published HTTPS method proof and a Testnet
+receiver. The disposable public Signet fixture is used by the separate #226
+smoke and does not supply that daemon enrollment.
