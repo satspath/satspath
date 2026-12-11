@@ -329,7 +329,7 @@ For a DNSSEC BOLT12 offer in native Rust, use `HandoffRail::Bolt12` with
 The SDK returns it in the same handoff shape and limits its validity to the
 earliest DNS, offer or invoice expiry.
 
-The browser exposes the same test-network deliveries through
+The `@satspath/wasm/signed-profile` browser build exposes the same test-network deliveries through
 `Bip353Resolver.prepare_ark_handoff_async(request, aspBaseUrl, operatorPin)`
 and `Bip353Resolver.prepare_bolt12_handoff_async(request, gatewayBaseUrl)`.
 The ASP and BOLT12 gateway must permit CORS for your application. Supply the
@@ -343,7 +343,7 @@ import {
   Bip353Resolver,
   type ArkHandoffRequest,
   type Bolt12HandoffRequest,
-} from "/satspath-wasm/satspath_wasm.js";
+} from "@satspath/wasm/signed-profile";
 
 export async function prepareArk(
   resolver: Bip353Resolver,

@@ -112,19 +112,21 @@ const html = `<!doctype html><meta charset="utf-8"><script type="module">
       JSON.stringify(packet) === JSON.stringify(dnsRequests[0])),
       "amount changes must not change the DNS question or payload");
 
-    const typedDns = new Bip353Resolver();
-    const arkRequest = {alias, amount_sats: 21000, network: "mutinynet", rail: "ark"};
-    const bolt12Request = {alias, amount_sats: 2500, network: "bitcoin", rail: "bolt12"};
-    const operatorPin = "03301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127a";
-    await typedDns.prepare_ark_handoff_async(arkRequest, "https://localhost", operatorPin).then(
-      () => { throw new Error("browser accepted a private Ark ASP"); },
-      error => check(error?.code === "InvalidRequest", "private Ark ASP must fail before lookup"),
-    );
-    await typedDns.prepare_bolt12_handoff_async(bolt12Request, "https://gateway.example.com").then(
-      () => { throw new Error("browser accepted a mainnet BOLT12 DNS handoff"); },
-      error => check(error?.code === "InvalidRequest", "BOLT12 mainnet must fail before lookup"),
-    );
-    check(dnsRequests.length === 4, "rejected handoff attempted a DNS lookup");
+    if (${signedProfileBuild}) {
+      const typedDns = new Bip353Resolver();
+      const arkRequest = {alias, amount_sats: 21000, network: "mutinynet", rail: "ark"};
+      const bolt12Request = {alias, amount_sats: 2500, network: "bitcoin", rail: "bolt12"};
+      const operatorPin = "03301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127a";
+      await typedDns.prepare_ark_handoff_async(arkRequest, "https://localhost", operatorPin).then(
+        () => { throw new Error("browser accepted a private Ark ASP"); },
+        error => check(error?.code === "InvalidRequest", "private Ark ASP must fail before lookup"),
+      );
+      await typedDns.prepare_bolt12_handoff_async(bolt12Request, "https://gateway.example.com").then(
+        () => { throw new Error("browser accepted a mainnet BOLT12 DNS handoff"); },
+        error => check(error?.code === "InvalidRequest", "BOLT12 mainnet must fail before lookup"),
+      );
+      check(dnsRequests.length === 4, "rejected handoff attempted a DNS lookup");
+    }
 
     const chain = new ChainResolver();
     const registry = chain.local_registry;

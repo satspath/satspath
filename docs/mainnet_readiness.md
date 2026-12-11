@@ -54,7 +54,7 @@ runs 60-second PR jobs and longer scheduled jobs. Use
   resolver. Public DNS provider cache eviction remains a separate test.
 - Browser parity covers receiver validation and the payload delivered for each
   rail. BOLT12 and Ark DNS handoffs remain restricted to test networks. The
-  browser requires HTTPS endpoints that permit CORS. The smoke checks
+  signed-profile browser build requires HTTPS endpoints that permit CORS. The smoke checks
   diagnostics from the exercised paths and confirms the
   absence of new crash dumps during that run. Forced crashes, production crash
   reports, and application-wide memory profiling remain separate checks.

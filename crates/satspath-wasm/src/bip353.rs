@@ -71,6 +71,11 @@ export interface Bip353Handoff extends Bip353HandoffRequest {
     proof: { source: "dnssec"; dns_name: string; expires_at: number };
 }
 
+"#;
+
+#[cfg(feature = "signed-profile-handoff")]
+#[wasm_bindgen(typescript_custom_section)]
+const EXTENDED_HANDOFF_TYPES: &str = r#"
 export interface ArkHandoffRequest {
     alias: string;
     amount_sats: number;
@@ -91,7 +96,6 @@ export interface Bolt12Handoff extends Bolt12HandoffRequest {
     payment_uri: string;
     proof: { source: "dnssec"; dns_name: string; expires_at: number };
 }
-
 "#;
 
 #[wasm_bindgen]
@@ -100,7 +104,11 @@ extern "C" {
     pub type JsBip353HandoffRequest;
     #[wasm_bindgen(typescript_type = "Bip353Handoff")]
     pub type JsBip353Handoff;
+}
 
+#[cfg(feature = "signed-profile-handoff")]
+#[wasm_bindgen]
+extern "C" {
     #[wasm_bindgen(typescript_type = "ArkHandoffRequest")]
     pub type JsArkHandoffRequest;
     #[wasm_bindgen(typescript_type = "ArkHandoff")]
@@ -110,7 +118,6 @@ extern "C" {
     pub type JsBolt12HandoffRequest;
     #[wasm_bindgen(typescript_type = "Bolt12Handoff")]
     pub type JsBolt12Handoff;
-
 }
 
 #[wasm_bindgen]
@@ -153,7 +160,7 @@ impl Bip353Resolver {
     }
 
     /// Resolve an Ark address and bind it to a caller-configured ASP and operator pin.
-    #[cfg(feature = "ark")]
+    #[cfg(all(feature = "signed-profile-handoff", feature = "ark"))]
     pub async fn prepare_ark_handoff_async(
         &self,
         request: JsArkHandoffRequest,
@@ -198,7 +205,7 @@ impl Bip353Resolver {
     }
 
     /// Deliver a standard test-network BOLT12 invoice via a configured gateway.
-    #[cfg(feature = "bolt12")]
+    #[cfg(all(feature = "signed-profile-handoff", feature = "bolt12"))]
     pub async fn prepare_bolt12_handoff_async(
         &self,
         request: JsBolt12HandoffRequest,
@@ -260,7 +267,7 @@ fn decode_request<T: serde::de::DeserializeOwned>(request: &JsValue) -> Result<T
     .map_err(|error| bip353_error("InvalidRequest", Some(&error.to_string())))
 }
 
-#[cfg(feature = "ark")]
+#[cfg(all(feature = "signed-profile-handoff", feature = "ark"))]
 fn ark_info_endpoint(base: &str) -> Result<url::Url, String> {
     satspath_core::ark::validate_ark_server_url(base).map_err(|error| error.to_string())?;
     crate::ssrf::validate_url(base)?;
@@ -276,17 +283,26 @@ fn ark_info_endpoint(base: &str) -> Result<url::Url, String> {
     Ok(endpoint)
 }
 
-#[cfg(any(feature = "ark", feature = "bolt12"))]
+#[cfg(all(
+    feature = "signed-profile-handoff",
+    any(feature = "ark", feature = "bolt12")
+))]
 fn invalid_request(message: &str) -> JsValue {
     bip353_error("InvalidRequest", Some(message))
 }
 
-#[cfg(any(feature = "ark", feature = "bolt12"))]
+#[cfg(all(
+    feature = "signed-profile-handoff",
+    any(feature = "ark", feature = "bolt12")
+))]
 fn rejected(message: &str) -> JsValue {
     bip353_error("HandoffRejected", Some(message))
 }
 
-#[cfg(any(feature = "ark", feature = "bolt12"))]
+#[cfg(all(
+    feature = "signed-profile-handoff",
+    any(feature = "ark", feature = "bolt12")
+))]
 fn to_js_handoff(handoff: &impl Serialize) -> Result<JsValue, JsValue> {
     let output =
         serde_json::to_string(handoff).map_err(|_| rejected("handoff serialization failed"))?;
