@@ -92,10 +92,10 @@ to close standalone #202. The daemon continues to return handoffs, not payments.
 
 ### Ark and Silent Payments evidence
 
-| Rail | Named CI steps and test sources | Handoff evidence | Settlement coverage |
+| Rail | Named CI checks and test sources | Handoff evidence | Settlement coverage |
 | --- | --- | --- | --- |
 | Ark | Ark handoff and receiver validation in [WASM SDK](../.github/workflows/wasm.yml), [native Ark acceptance](../crates/satspathd/tests/e2e_daemon_flow.rs) and [compiled WASM receiver vectors](../crates/satspath-wasm/tests/integration.rs) | [Public DNSSEC and pinned Mutinynet handoff](https://github.com/satspath/satspath/actions/runs/48712624237) | Real settlement evidence pending |
-| Silent Payments | Silent Payments BIP-352 vectors and handoffs in [WASM SDK](../.github/workflows/wasm.yml), [BIP-352 vectors](../crates/satspath-router/tests/bip352_vectors.rs), [native integration](../crates/satspath-router/tests/silent_payments_integration.rs) and [compiled WASM receiver vectors](../crates/satspath-wasm/tests/integration.rs) | [Local DNS resolution and receiver scanning](evidence/2026-12-10-protocol-resolution/README.md) | Real settlement evidence pending |
+| Silent Payments | Silent Payments handoff and receiver validation in [WASM SDK](../.github/workflows/wasm.yml), [BIP-352 vectors](../crates/satspath-router/tests/bip352_vectors.rs), [native integration](../crates/satspath-router/tests/silent_payments_integration.rs) and [compiled WASM receiver vectors](../crates/satspath-wasm/tests/integration.rs) | [Local DNS resolution and receiver scanning](evidence/2026-12-10-protocol-resolution/README.md) | Real settlement evidence pending |
 
 
 ## Ignored-test inventory
