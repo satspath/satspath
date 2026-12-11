@@ -3,6 +3,14 @@ name: Publish Packages
 on:
   release:
     types: [published]
+  workflow_call:
+    inputs:
+      onchain_alias:
+        type: string
+      ark_alias:
+        type: string
+      ark_operator_key:
+        type: string
 
 permissions:
   contents: read
@@ -10,6 +18,10 @@ permissions:
 jobs:
   public-rail-acceptance:
     uses: ./.github/workflows/public-rail-acceptance.yml
+    with:
+      onchain_alias: ${{ inputs.onchain_alias }}
+      ark_alias: ${{ inputs.ark_alias }}
+      ark_operator_key: ${{ inputs.ark_operator_key }}
 
   package-rust:
     needs: public-rail-acceptance
@@ -33,7 +45,7 @@ jobs:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           version=$(jq -er .version "$RUNNER_TEMP/satspath-rust/provenance.json")
-          test "$RELEASE_TAG" = "v$version"
+          test -z "$RELEASE_TAG" || test "$RELEASE_TAG" = "v$version"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: satspath-rust-release
@@ -77,7 +89,7 @@ jobs:
         run: |
           set -euo pipefail
           version="$(node -p "require('./pkg/release/package.json').version")"
-          test "${RELEASE_TAG}" = "v${version}"
+          test -z "$RELEASE_TAG" || test "$RELEASE_TAG" = "v$version"
           mkdir -p "$RUNNER_TEMP/satspath-wasm"
           cp Cargo.lock "$RUNNER_TEMP/satspath-wasm/"
           npm pack ./pkg/release --pack-destination "$RUNNER_TEMP/satspath-wasm"
@@ -90,6 +102,7 @@ jobs:
           path: ${{ runner.temp }}/satspath-wasm
 
   publish-crates:
+    if: ${{ github.event_name == 'release' && github.event.action == 'published' }}
     needs: [package-rust, package-wasm]
     runs-on: ubuntu-latest
     steps:
@@ -115,6 +128,7 @@ jobs:
           done
 
   publish-wasm:
+    if: ${{ github.event_name == 'release' && github.event.action == 'published' }}
     needs: [package-rust, package-wasm]
     runs-on: ubuntu-latest
     permissions:

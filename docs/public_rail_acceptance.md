@@ -41,3 +41,21 @@ When choosing a new DNS provider, use the manual Daemon End-to-End Suite input
 `probe_dnssec_domains` to check that each authoritative zone has a public,
 authenticated DS record. The strict rail checks also validate the complete
 chain and the BIP-353 TXT record for each configured alias.
+
+### Release packaging rehearsal
+
+Dispatch **Daemon End-to-End Suite** on the branch under test with
+`rehearse_public_release=true` and the known Signet on-chain and Mutinynet
+fixtures. This invokes the release workflow's public acceptance and package
+jobs. Both Cargo and WASM artifacts should appear after all rails pass.
+Repeat with an invalid on-chain alias while keeping the Ark inputs fixed.
+Confirm the on-chain check fails, both package jobs are skipped, and no
+release artifacts appear. The publish jobs require a published release event.
+
+The nightly is scheduled at 04:20 UTC and needs
+`SATSPATH_PUBLIC_SMOKE_ENABLED=true` plus the fixtures in the table above.
+Verify the scheduled run with
+`gh run list --workflow public-rail-acceptance.yml --event schedule`
+and inspect its rail results before counting it as nightly evidence.
+The [manual acceptance run](https://github.com/satspath/satspath/actions/runs/48712624237)
+covers DNSSEC, Signet on-chain and Lightning, and Mutinynet Ark.
