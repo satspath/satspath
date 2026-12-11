@@ -2,6 +2,9 @@
 set -euo pipefail
 
 tunnel=$1
+export SATSPATH_NATIVE_CLI=${SATSPATH_NATIVE_CLI:-${CARGO_TARGET_DIR:-target}/debug/satspath}
+SATSPATH_NATIVE_CLI=$(realpath "$SATSPATH_NATIVE_CLI")
+test -x "$SATSPATH_NATIVE_CLI"
 work=$(mktemp -d)
 prefix="satspath-signet-$(basename "$work")"
 network="$prefix-network"
@@ -14,10 +17,14 @@ rpc_password=$(openssl rand -hex 24)
 port=3038
 tunnel_pid=
 server_pid=
+phase="start isolated Signet receiver"
 
 cleanup() {
   local status=$?
   if (( status != 0 )); then
+    if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+      printf '::error title=Public Signet Lightning smoke::Failed to %s (exit %d)\n' "$phase" "$status"
+    fi
     tail -n 45 "$work/tunnel.log" 2>/dev/null || true
     docker logs --tail 20 "$receiver" >&2 || true
   fi
@@ -57,7 +64,9 @@ open_quick_tunnel() {
     "$tunnel" tunnel --no-autoupdate --protocol http2 --url "http://127.0.0.1:$port" >"$work/tunnel.log" 2>&1 &
     tunnel_pid=$!
     for (( attempt=0; attempt<45; attempt++ )); do
-      origin=$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "$work/tunnel.log" | head -n 1 || true)
+      # Match the allocated hostname in the success banner, never the API URL in errors.
+      origin=$(sed -nE 's#.*[|][[:space:]]+(https://[a-z0-9-]+\.trycloudflare\.com)[[:space:]]+[|].*#\1#p' "$work/tunnel.log" |
+        head -n 1 || true)
       if [[ -n "$origin" ]]; then return 0; fi
       if ! kill -0 "$tunnel_pid" 2>/dev/null; then break; fi
       sleep 1
@@ -70,6 +79,7 @@ open_quick_tunnel() {
   printf 'Quick Tunnel did not return a public hostname\n' >&2
   return 1
 }
+phase="allocate the public HTTPS tunnel"
 open_quick_tunnel
 
 export SATSPATH_LIVE_LIGHTNING_ALIAS="signet-ln@${origin#https://}"
@@ -78,10 +88,12 @@ export SATSPATH_LIVE_LIGHTNING_RECEIVER_KEY="$receiver_key"
 export SATSPATH_LIVE_LIGHTNING_NETWORK=signet
 export SATSPATH_SIGNET_FIXTURE_DIR="$work"
 
+phase="prepare the signed Lightning fixture"
 cargo test -p satspath-router --test public_lightning_handoff -- --ignored --exact write_public_signet_fixture
 python3 bin/serve-signet-lightning.py "$origin" "$port" "$receiver" "$work" &
 server_pid=$!
 printf 'Checking the signed profile and live Signet invoice for %s\n' "$SATSPATH_LIVE_LIGHTNING_ALIAS"
+phase="reach the signed profile through public HTTPS"
 if ! curl --fail --silent --show-error --retry 24 --retry-all-errors --retry-delay 5 \
   --retry-max-time 125 --connect-timeout 5 --max-time 8 \
   "$origin/.well-known/satspath/signet-ln" -o /dev/null; then
@@ -91,4 +103,5 @@ if ! curl --fail --silent --show-error --retry 24 --retry-all-errors --retry-del
     jq '{status: .Status, records: ([.Answer[]? | select(.type == 1)] | length)}' || true
   exit 1
 fi
+phase="verify the signed profile, fresh invoice, and independent CLI handoff"
 cargo test -p satspath-router --test public_lightning_handoff -- --ignored --exact public_lightning_profile_and_invoice
