@@ -362,3 +362,12 @@ export async function prepareBolt12(
   return resolver.prepare_bolt12_handoff_async(request, gatewayBaseUrl);
 }
 ```
+
+### Verify the npm release after publication
+
+Once npm serves the package, dispatch **Verify published npm WASM SDK** with
+the exact release version and full release commit SHA, or run
+`bin/verify-published-wasm VERSION SOURCE_SHA` with Node 24. The check verifies
+npm registry signatures, SLSA provenance and tarball integrity, then type-checks
+and builds both entry points in a clean Vite project. A registry 404 blocks
+verification until the separate release operation publishes that version.

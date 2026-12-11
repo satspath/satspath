@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+version=${1:?usage: bin/verify-published-wasm EXACT_VERSION EXPECTED_SOURCE_SHA}
+sha=${2:?expected full source commit SHA}
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+[[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+export npm_config_registry=https://registry.npmjs.org/
+package="@satspath/wasm@$version"
+cd "$work"
+npm view "$package" --json > metadata.json
+attestations=$(jq -er --arg version "$version" '
+  select(.name == "@satspath/wasm" and .version == $version)
+  | select(.dist.integrity | startswith("sha512-"))
+  | .dist.attestations.url
+  | select(startswith("https://registry.npmjs.org/"))
+' metadata.json)
+
+# Verify npm registry signatures and Sigstore attestations on a graph containing
+# only the SDK. The consumer tools are installed after provenance verification.
+printf '{"name":"satspath-npm-consumer","private":true,"type":"module"}\n' > package.json
+npm install --ignore-scripts --save-exact --no-audit "$package"
+npm audit signatures
+curl --fail --silent --show-error --max-time 30 "$attestations" > attestations.json
+node --input-type=module - "$sha" "$version" <<'JS'
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const [sha, version] = process.argv.slice(2);
+const repository = "https://github.com/satspath/satspath";
+const read = file => JSON.parse(readFileSync(file, "utf8"));
+const metadata = read("metadata.json");
+const lock = read("package-lock.json").packages["node_modules/@satspath/wasm"];
+assert.equal(lock.version, version);
+assert.equal(lock.integrity, metadata.dist.integrity);
+const digest = Buffer.from(lock.integrity.slice("sha512-".length), "base64").toString("hex");
+const attestation = read("attestations.json").attestations.find(item =>
+  /^https:\/\/slsa\.dev\/provenance\/v(0\.2|1)$/.test(item.predicateType));
+assert.ok(attestation, "npm SLSA provenance missing");
+const statement = JSON.parse(Buffer.from(attestation.bundle.dsseEnvelope.payload, "base64"));
+assert.equal(statement.predicateType, attestation.predicateType);
+assert.ok(statement.subject.some(subject => subject.digest.sha512 === digest),
+  "provenance does not bind the installed tarball digest");
+const predicate = statement.predicate;
+const sources = [
+  predicate.invocation?.configSource,
+  ...(predicate.materials ?? []),
+  ...(predicate.buildDefinition?.resolvedDependencies ?? []),
+].filter(Boolean);
+assert.ok(sources.some(source => {
+  const uri = source.uri?.replace(/^git\+/, "").split("@")[0];
+  return uri === repository && source.digest?.sha1 === sha;
+}), "provenance does not bind the expected satspath/satspath commit");
+JS
+
+npm install --save-dev --save-exact --no-audit vite@7.3.1 typescript@5.9.3
+cat > index.html <<'HTML'
+<!doctype html><html><body><script type="module" src="/src.ts"></script></body></html>
+HTML
+for entry in '@satspath/wasm' '@satspath/wasm/signed-profile'; do
+  cat > src.ts <<TS
+import init, { ChainResolver } from "$entry";
+
+await init();
+const resolver: ChainResolver = new ChainResolver();
+document.body.textContent = String(typeof resolver.quote);
+TS
+  npx --no-install tsc --strict --noEmit --target es2022 --module esnext --moduleResolution bundler src.ts
+  npx --no-install vite build --target esnext
+done
+jq -n --arg version "$version" --arg sha "$sha" --arg integrity "$(jq -r .dist.integrity metadata.json)" \
+  '{package:"@satspath/wasm", version:$version, source_sha:$sha, integrity:$integrity, npm_signatures_verified:true, vite_and_typescript:true}'
