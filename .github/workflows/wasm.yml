@@ -10,6 +10,35 @@ permissions:
   contents: read
 
 jobs:
+  rail-conformance:
+    name: ${{ matrix.rail }} handoff and receiver validation
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rail: Ark
+            router_args: ark
+            daemon_test: acceptance_ark_receive_uses_bip321_ark_param
+          - rail: Silent Payments
+            router_args: --test bip352_vectors --test silent_payments_integration
+            daemon_test: acceptance_silent_payment_receive_method
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772
+        with:
+          toolchain: stable
+      - name: Run rail conformance tests
+        env:
+          ROUTER_ARGS: ${{ matrix.router_args }}
+          DAEMON_TEST: ${{ matrix.daemon_test }}
+        run: |
+          read -r -a router_args <<<"$ROUTER_ARGS"
+          cargo test -p satspath-router "${router_args[@]}"
+          cargo test -p satspathd --test e2e_daemon_flow "$DAEMON_TEST"
+
   rust-package:
     name: Pack Rust SDK and exercise a clean consumer
     runs-on: ubuntu-latest
@@ -46,7 +75,8 @@ jobs:
       - run: npm install -g binaryen@130.0.0
       - run: cargo test -p satspath-conformance
       - run: cargo test -p satspath-wasm
-      - run: wasm-pack test --node crates/satspath-wasm --test integration
+      - name: WASM receiver vectors including Ark and Silent Payments
+        run: wasm-pack test --node crates/satspath-wasm --test integration
       - run: wasm-pack test --node crates/satspath-wasm --lib
       - run: cargo test -p satspath-core --test dnssec_integration shared_bip353_proof
       - run: node crates/satspath-wasm/scripts/build-package.mjs pkg/release
