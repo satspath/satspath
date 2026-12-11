@@ -549,6 +549,13 @@ validated against the daemon network); remove it independently with
 when an amount is requested. Without a rail, receive
 prefers on-chain when `amount_sats` is set and Lightning otherwise.
 
+To request 1,000 sats from your own daemon profile, enter the amount under
+**Receive** in the dashboard or run `satspath receive 1000 --rail onchain`.
+The command reads the profile's receive handoff from the daemon on loopback
+(default port 9737) and prints a scannable QR. Use `--json` to retrieve the
+payment URI and rail. The payer scans the QR with a wallet that supports the
+encoded payment method.
+
 For a BOLT12 receive offer, configure `bolt12_offer` and send `rail: "bolt12"`
 to `/v1/receive` without `amount_sats`. The daemon checks the network and expiry
 before returning `bitcoin:?lno=<offer>`. See [BOLT12 receive](bolt12_handling.md#daemon-receive-offers).

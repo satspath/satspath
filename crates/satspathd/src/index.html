@@ -631,16 +631,16 @@
       
       <div class="field-group" style="display: flex; gap: 12px;">
         <div style="flex: 1;">
-          <label>Preferred Rail</label>
+          <label for="r-rail-select">Preferred Rail</label>
           <select id="r-rail-select" style="width: 100%; font-family: var(--font-sans); font-size: 14px; color: #fff; background: rgba(9, 9, 11, 0.5); border: 1px solid var(--border); border-radius: 10px; padding: 11px; outline: none; appearance: none;">
-            <option value="">Auto (Best Route)</option>
+            <option value="">Auto</option>
             <option value="lightning">Lightning</option>
             <option value="onchain">On-chain</option>
             <option value="ark">Ark</option>
           </select>
         </div>
         <div style="flex: 1;">
-          <label>Amount (sats)</label>
+          <label for="r-amount">Amount (sats)</label>
           <input id="r-amount" type="number" min="1" placeholder="Any" />
         </div>
       </div>
@@ -995,16 +995,33 @@
   });
 
   // RECEIVE
+  const receiveRail = $("r-rail-select");
+  const receiveAmount = $("r-amount");
+  const hideReceiveResult = () => {
+    hide($("r-card"));
+    hide($("r-err"));
+  };
+  receiveRail.addEventListener("change", hideReceiveResult);
+  receiveAmount.addEventListener("input", hideReceiveResult);
   $("r-go").addEventListener("click", async () => {
     const btn = $("r-go"), card = $("r-card"), err = $("r-err");
-    hide(card); hide(err); btn.disabled = true;
+    hideReceiveResult();
+    const badAmountInput = receiveAmount.validity.badInput;
+    btn.disabled = receiveRail.disabled = receiveAmount.disabled = true;
     try {
-      const railVal = $("r-rail-select").value;
-      const amtVal = $("r-amount").value.trim();
+      const railVal = receiveRail.value;
+      const amtVal = receiveAmount.value.trim();
       
       const payload = {};
       if (railVal) payload.rail = railVal;
-      if (amtVal) payload.amount_sats = parseInt(amtVal, 10);
+      if (badAmountInput || (amtVal && !/^[0-9]+$/.test(amtVal))) {
+        throw new Error("Enter a whole number of sats.");
+      }
+      if (amtVal) {
+        const sats = Number(amtVal);
+        if (!Number.isSafeInteger(sats) || sats < 1) throw new Error("Enter a positive amount in sats.");
+        payload.amount_sats = sats;
+      }
       
       const r = await apiFetch("/v1/receive", {
         method: "POST", headers: {"content-type": "application/json"},
@@ -1027,7 +1044,7 @@
         $("r-copy").textContent = "Copied ✓"; setTimeout(() => ($("r-copy").textContent = "Copy Address"), 1400);
       };
     } catch (e) { err.textContent = e.message; show(err); }
-    finally { btn.disabled = false; }
+    finally { btn.disabled = receiveRail.disabled = receiveAmount.disabled = false; }
   });
 
   // MY PROFILE
