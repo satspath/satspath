@@ -1,0 +1,32 @@
+name: Testnet daemon live smoke
+on:
+  push:
+    branches: [ops/testnet-daemon-smoke-dfa5b5b]
+permissions:
+  contents: read
+jobs:
+  testnet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772
+        with:
+          toolchain: stable
+      - run: cargo test -p satspathd --test e2e_daemon_flow --no-run
+      - name: Download the pinned HTTPS tunnel client
+        run: |
+          set -euo pipefail
+          tunnel="$RUNNER_TEMP/cloudflared"
+          curl -fsSL --max-time 90 https://github.com/cloudflare/cloudflared/releases/download/2026.12.0/cloudflared-linux-amd64 -o "$tunnel"
+          printf '%s  %s\n' 55a73f40dfac9bee4a3bde83d8e8ff9364ba35816c4921adca949dc4fb9ba3ef "$tunnel" | sha256sum --check
+          chmod +x "$tunnel"
+      - name: Enroll and exercise Testnet quote, pay and send
+        run: bash bin/ops-testnet-daemon-smoke "$RUNNER_TEMP/cloudflared" "$RUNNER_TEMP/testnet-daemon-evidence.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: testnet-daemon-evidence
+          path: ${{ runner.temp }}/testnet-daemon-evidence.json
+          if-no-files-found: error

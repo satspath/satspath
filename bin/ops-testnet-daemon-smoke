@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+tunnel=$1
+evidence=${2:?supply the new evidence file}
+work=$(mktemp -d)
+prefix="satspath-testnet-$(basename "$work")"
+network="$prefix-network"
+bitcoin="$prefix-bitcoin"
+receiver="$prefix-receiver"
+btc_image=bitcoin/bitcoin@sha256:6406da15572512534d5f13762828b87978db0810703847fecda5f17d6fa73aff
+cln_image=elementsproject/lightningd@sha256:939b687d99664ff2d9b6270e4a941d9fbdf543f9b0d3df6be92bd8a4b3978d89
+rpc_user=satspath
+rpc_password=$(openssl rand -hex 24)
+port=3038
+tunnel_pid=
+server_pid=
+daemon_pid=
+phase="start isolated Testnet receiver"
+
+cleanup() {
+  local status=$?
+  if (( status != 0 )); then
+    if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+      printf '::error title=Public Testnet Lightning smoke::Failed to %s (exit %d)\n' "$phase" "$status"
+    fi
+    tail -n 45 "$work/tunnel.log" 2>/dev/null || true
+    docker logs --tail 20 "$receiver" >&2 || true
+  fi
+  if [[ -n "$daemon_pid" ]]; then kill "$daemon_pid" 2>/dev/null || true; fi
+  if [[ -n "$tunnel_pid" ]]; then kill "$tunnel_pid" 2>/dev/null || true; fi
+  if [[ -n "$server_pid" ]]; then kill "$server_pid" 2>/dev/null || true; fi
+  docker rm -fv "$receiver" "$bitcoin" >/dev/null 2>&1 || true
+  docker network rm "$network" >/dev/null 2>&1 || true
+  rm -rf -- "$work"
+}
+trap cleanup EXIT
+
+docker network create --internal "$network" >/dev/null
+docker run --detach --name "$bitcoin" --network "$network" --network-alias bitcoin "$btc_image" \
+  -testnet -server -listen=0 -connect=0 -dnsseed=0 -rpcbind=0.0.0.0 -rpcallowip=0.0.0.0/0 \
+  -rpcuser="$rpc_user" -rpcpassword="$rpc_password" >/dev/null
+docker run --detach --name "$receiver" --network "$network" --entrypoint lightningd "$cln_image" \
+  --network=testnet --bitcoin-rpcconnect=bitcoin --bitcoin-rpcuser="$rpc_user" \
+  --bitcoin-rpcpassword="$rpc_password" --bind-addr=0.0.0.0:19735 >/dev/null
+
+receiver_key=
+for (( attempt=0; attempt<45; attempt++ )); do
+  if receiver_key=$(docker exec "$receiver" lightning-cli --network=testnet getinfo 2>/dev/null |
+    jq -er 'select(.network == "testnet") | .id'); then
+    break
+  fi
+  sleep 1
+done
+[[ -n "$receiver_key" ]] || { printf 'Testnet receiver did not start\n' >&2; exit 1; }
+
+open_quick_tunnel() {
+  local delay attempt
+  for delay in 0 30 60; do
+    if (( delay > 0 )); then
+      printf 'Cloudflare provisioning is temporarily unavailable. Retrying in %s seconds.\n' "$delay" >&2
+      sleep "$delay"
+    fi
+    "$tunnel" tunnel --no-autoupdate --protocol http2 --url "http://127.0.0.1:$port" >"$work/tunnel.log" 2>&1 &
+    tunnel_pid=$!
+    for (( attempt=0; attempt<45; attempt++ )); do
+      # Match the allocated hostname in the success banner, never the API URL in errors.
+      origin=$(sed -nE 's#.*[|][[:space:]]+(https://[a-z0-9-]+\.trycloudflare\.com)[[:space:]]+[|].*#\1#p' "$work/tunnel.log" |
+        head -n 1 || true)
+      if [[ -n "$origin" ]]; then return 0; fi
+      if ! kill -0 "$tunnel_pid" 2>/dev/null; then break; fi
+      sleep 1
+    done
+    kill "$tunnel_pid" 2>/dev/null || true
+    wait "$tunnel_pid" 2>/dev/null || true
+    tunnel_pid=
+    if ! grep -Eq 'status (429|5[0-9]{2})' "$work/tunnel.log"; then break; fi
+  done
+  printf 'Quick Tunnel did not return a public hostname\n' >&2
+  return 1
+}
+phase="allocate the public HTTPS tunnel"
+open_quick_tunnel
+
+phase="start the HTTPS fixture and loopback daemon on Testnet"
+python3 bin/serve-testnet-daemon-smoke.py "$origin" "$port" "$receiver" "$work" &
+server_pid=$!
+export SATSPATH_LIGHTNING_SMOKE_URL=http://127.0.0.1:9737
+export SATSPATH_LIGHTNING_SMOKE_ALIAS="testnet-ln@${origin#https://}"
+export SATSPATH_LIGHTNING_SMOKE_ADDRESS="$SATSPATH_LIGHTNING_SMOKE_ALIAS"
+export SATSPATH_LIGHTNING_SMOKE_RECEIVER_KEY="$receiver_key"
+export SATSPATH_LIGHTNING_SMOKE_AMOUNT_SATS=2500
+export SATSPATH_LIGHTNING_SMOKE_TOKEN=$(openssl rand -hex 32)
+printf '::add-mask::%s\n' "$SATSPATH_LIGHTNING_SMOKE_TOKEN"
+SATSPATHD_AUTH_TOKEN="$SATSPATH_LIGHTNING_SMOKE_TOKEN" SATSPATH_FEE_SOURCES= \
+  target/debug/satspathd --no-open --bind 127.0.0.1:9737 --network testnet --home "$work/daemon" >"$work/daemon.log" 2>&1 &
+daemon_pid=$!
+curl --fail --silent --show-error --retry 15 --retry-all-errors --retry-delay 2 \
+  "$SATSPATH_LIGHTNING_SMOKE_URL/v1/status" | jq -e '.network == "testnet"'
+curl --fail --silent --show-error --retry 24 --retry-all-errors --retry-delay 5 --retry-max-time 125 \
+  --connect-timeout 5 --max-time 8 "$origin/.well-known/lnurlp/testnet-ln" -o /dev/null
+
+post() {
+  curl --silent --show-error --fail-with-body --max-time 30 \
+    -H "Authorization: Bearer $SATSPATH_LIGHTNING_SMOKE_TOKEN" -H 'Content-Type: application/json' \
+    --data-binary @- "$SATSPATH_LIGHTNING_SMOKE_URL/$1"
+}
+
+phase="enroll the public alias over HTTPS"
+jq -nc --arg alias "$SATSPATH_LIGHTNING_SMOKE_ALIAS" --arg key "$receiver_key" \
+  '{alias:$alias, methods:{lightning_address:$alias,lightning_receiver_pubkey:$key}}' |
+  post v1/onboarding/challenge >"$work/challenge.json" || { jq -r '.error' "$work/challenge.json"; exit 1; }
+jq -ej .body "$work/challenge.json" >"$work/authorization.txt"
+jq -ej --arg origin "$origin" '.url | select(startswith($origin + "/.well-known/")) | ltrimstr($origin)' \
+  "$work/challenge.json" >"$work/authorization-path"
+jq -c --arg alias "$SATSPATH_LIGHTNING_SMOKE_ALIAS" '{alias:$alias,challenge_id}' "$work/challenge.json" |
+  post v1/onboarding/verify >"$work/registered.json" || { jq -r '.error' "$work/registered.json"; exit 1; }
+jq -e '.status == "registered" and .verification_method == "https_domain" and .moves_funds == false' \
+  "$work/registered.json"
+identity=$(jq -er '.signed_profile.profile.identity_pubkey' "$work/registered.json")
+phase="attach the verified Lightning address"
+nonce=$(openssl rand -hex 16)
+descriptor="ln-address:$SATSPATH_LIGHTNING_SMOKE_ALIAS"
+printf 'SatsPath Lightning Ownership v1\nidentity=%s\nmethod=%s\nlightning_address=%s\nreceiver_pubkey=%s\nnonce=%s\n' \
+  "$identity" "$descriptor" "$SATSPATH_LIGHTNING_SMOKE_ALIAS" "$receiver_key" "$nonce" >"$work/proof.txt"
+read -r digest _ < <(sha256sum "$work/proof.txt")
+jq -nc --arg descriptor "$descriptor" --arg url "$origin/.well-known/satspath/lightning/testnet-ln" \
+  --arg nonce "$nonce" --arg digest "$digest" --argjson timestamp "$(date +%s)" \
+  '{verification:{method_descriptor:$descriptor,status:{status:"Verified",proof_type:"LightningAddressChallenge",verified_at:$timestamp,expires_at:($timestamp+1800),proof:{proof:"WellKnownChallenge",url:$url,nonce:$nonce,expected_body_hash:$digest}}}}' |
+  post v1/profile/methods/proof >"$work/proof-result.json" || { jq -r '.error' "$work/proof-result.json"; exit 1; }
+phase="run the unchanged main Testnet quote, pay and send smoke"
+bash bin/test-live-daemon-lightning "$evidence"
