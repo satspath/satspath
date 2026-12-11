@@ -483,7 +483,9 @@ mod tests {
         // Route a public-looking hostname to a local TLS mock through a test-only client.
         // Production construction retains DNS answer validation and cannot inject this client.
         let cert = rcgen::generate_simple_self_signed(vec!["profile.example".into()]).unwrap();
-        let config = ServerConfig::builder_with_provider(Arc::new(ring::default_provider()))
+        #[allow(deprecated, reason = "the fixture uses the ring test provider")]
+        let provider = Arc::new(ring::default_provider());
+        let config = ServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .unwrap()
             .with_no_client_auth()

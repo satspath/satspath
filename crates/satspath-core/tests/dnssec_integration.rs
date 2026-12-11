@@ -2127,8 +2127,10 @@ async fn dot_conceals_the_question_on_the_wire_and_requeries_after_expiry() {
     let cert = rcgen::generate_simple_self_signed(vec![dns_host.into()]).unwrap();
     let certificate = cert.cert.der().clone();
     let key = PrivatePkcs8KeyDer::from(cert.key_pair.serialize_der());
+    #[allow(deprecated, reason = "the fixture uses the ring test provider")]
+    let provider = Arc::new(ring::default_provider());
     let acceptor = TlsAcceptor::from(Arc::new(
-        ServerConfig::builder_with_provider(Arc::new(ring::default_provider()))
+        ServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .unwrap()
             .with_no_client_auth()
