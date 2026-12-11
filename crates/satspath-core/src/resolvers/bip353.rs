@@ -24,9 +24,12 @@ use futures_util::Stream;
 use hickory_resolver::config::{
     NameServerConfig, NameServerConfigGroup, Protocol, ResolverConfig, ResolverOpts,
 };
-use hickory_resolver::name_server::{GenericConnector, NameServerPool, TokioRuntimeProvider};
+use hickory_resolver::error::{ResolveError, ResolveErrorKind};
+use hickory_resolver::name_server::{
+    ConnectionProvider, GenericConnector, NameServerPool, TokioRuntimeProvider,
+};
 use hickory_resolver::proto::error::ProtoError;
-use hickory_resolver::proto::op::{Query, ResponseCode};
+use hickory_resolver::proto::op::{Message, Query, ResponseCode};
 use hickory_resolver::proto::rr::dnssec::public_key::Rsa;
 use hickory_resolver::proto::rr::dnssec::rdata::{DNSSECRData, DNSKEY, DS, RRSIG};
 use hickory_resolver::proto::rr::dnssec::{Algorithm, TrustAnchor, Verifier};
@@ -380,8 +383,94 @@ pub fn verify_dnssec_zone_chain(
 type DnsResponseStream =
     Pin<Box<dyn Stream<Item = std::result::Result<DnsResponse, ProtoError>> + Send>>;
 
-/// Type-erased [`DnsHandle`] allowing [`HickoryDnssecTxtResolver`] to wrap either the
-/// production multi-provider network pool or an in-process authoritative DNSSEC test fixture.
+/// DNS transport that retains authority records for local DNSSEC denial validation.
+#[derive(Clone)]
+pub struct DnssecResponseTransport {
+    pool: NameServerPool<GenericConnector<TokioRuntimeProvider>>,
+    connector: GenericConnector<TokioRuntimeProvider>,
+    servers: Arc<[NameServerConfig]>,
+    options: ResolverOpts,
+}
+
+impl DnssecResponseTransport {
+    /// Construct a transport for explicitly selected servers.
+    /// The caller controls which destinations may be contacted.
+    pub fn new(servers: &[NameServerConfig], options: ResolverOpts) -> Self {
+        let connector = GenericConnector::new(TokioRuntimeProvider::new());
+        let pool = NameServerPool::from_config(
+            NameServerConfigGroup::from(servers.to_vec()),
+            options.clone(),
+            connector.clone(),
+        );
+        Self {
+            pool,
+            connector,
+            servers: Arc::from(servers),
+            options,
+        }
+    }
+}
+
+impl DnsHandle for DnssecResponseTransport {
+    type Response =
+        Pin<Box<dyn Stream<Item = std::result::Result<DnsResponse, ResolveError>> + Send>>;
+    type Error = ResolveError;
+
+    fn send<R: Into<DnsRequest>>(&self, request: R) -> Self::Response {
+        let request = request.into();
+        let transport = self.clone();
+        Box::pin(futures_util::stream::once(async move {
+            let error = match transport.pool.send(request.clone()).first_answer().await {
+                Ok(response) => return Ok(response),
+                Err(error) => error,
+            };
+            // Hickory 0.24 discards authority RRSIGs and NSEC/NSEC3 records when
+            // converting a negative response into NoRecordsFound. Fetch the packet
+            // through its wire connection so the validator receives the proof.
+            if !matches!(
+                error.kind(),
+                ResolveErrorKind::NoRecordsFound {
+                    soa: Some(_),
+                    response_code: ResponseCode::NXDomain | ResponseCode::NoError,
+                    ..
+                }
+            ) {
+                return Err(error);
+            }
+            let raw_response = tokio::time::timeout(transport.options.timeout, async {
+                for server in transport.servers.iter() {
+                    let Ok(connection) = transport
+                        .connector
+                        .new_connection(server, &transport.options)
+                        .await
+                    else {
+                        continue;
+                    };
+                    let Ok(response) = connection.send(request.clone()).first_answer().await else {
+                        continue;
+                    };
+                    if !response.truncated()
+                        && response.queries() == request.queries()
+                        && matches!(
+                            response.response_code(),
+                            ResponseCode::NoError | ResponseCode::NXDomain
+                        )
+                    {
+                        return Some(response);
+                    }
+                }
+                None
+            })
+            .await;
+            if let Ok(Some(response)) = raw_response {
+                return Ok(response);
+            }
+            Err(error)
+        }))
+    }
+}
+
+/// Type-erased DNS handle for network transports and in-process fixtures.
 #[derive(Clone)]
 pub struct SharedDnsHandle {
     send_fn: Arc<dyn Fn(DnsRequest) -> DnsResponseStream + Send + Sync>,
@@ -455,9 +544,7 @@ impl DnsHandle for SharedDnsHandle {
                     let now = handle.now();
                     let mut message = response.into_message();
                     message.set_authentic_data(false);
-                    enforce_signature_windows(message.answers_mut(), now);
-                    enforce_signature_windows(message.name_servers_mut(), now);
-                    enforce_signature_windows(message.additionals_mut(), now);
+                    enforce_signature_windows(&mut message, now);
                     futures_util::future::ready(DnsResponse::from_message(message))
                 })
                 .inspect(move |result| {
@@ -471,9 +558,9 @@ impl DnsHandle for SharedDnsHandle {
     }
 }
 
-fn enforce_signature_windows(records: &mut Vec<Record>, now: u32) {
-    let mut ttl_limits: HashMap<(Name, RecordType), u32> = HashMap::new();
-    records.retain(|record| {
+fn enforce_signature_windows(message: &mut Message, now: u32) {
+    let mut ttl_limits = HashMap::new();
+    let mut retain_current_signatures = |record: &Record| {
         let Some(RData::DNSSEC(DNSSECRData::RRSIG(signature))) = record.data() else {
             return true;
         };
@@ -486,16 +573,35 @@ fn enforce_signature_windows(records: &mut Vec<Record>, now: u32) {
         }
         let ttl = (span - age).min(signature.original_ttl()).min(record.ttl());
         ttl_limits
-            .entry((record.name().clone(), signature.type_covered()))
-            .and_modify(|limit| *limit = (*limit).min(ttl))
+            .entry((
+                record.name().clone(),
+                record.dns_class(),
+                signature.type_covered(),
+            ))
+            .and_modify(|limit: &mut u32| *limit = (*limit).min(ttl))
             .or_insert(ttl);
         true
-    });
-    for record in records {
-        if let Some(ttl) = ttl_limits.get(&(record.name().clone(), record.record_type())) {
-            record.set_ttl(record.ttl().min(*ttl));
+    };
+    message.answers_mut().retain(&mut retain_current_signatures);
+    message
+        .name_servers_mut()
+        .retain(&mut retain_current_signatures);
+    message.additionals_mut().retain(retain_current_signatures);
+
+    let cap_ttls = |records: &mut [Record]| {
+        for record in records {
+            if let Some(ttl) = ttl_limits.get(&(
+                record.name().clone(),
+                record.dns_class(),
+                record.record_type(),
+            )) {
+                record.set_ttl(record.ttl().min(*ttl));
+            }
         }
-    }
+    };
+    cap_ttls(message.answers_mut());
+    cap_ttls(message.name_servers_mut());
+    cap_ttls(message.additionals_mut());
 }
 
 /// Decode an RFC 4648 Section 7 (`base32hex` / `BASE32_DNSSEC`) label into raw hash bytes.
@@ -816,13 +922,8 @@ impl HickoryDnssecTxtResolver {
         opts.validate = true;
         opts.attempts = 3;
         opts.timeout = std::time::Duration::from_secs(5);
-        let conn_provider = GenericConnector::new(TokioRuntimeProvider::new());
-        let pool = NameServerPool::from_config(
-            NameServerConfigGroup::from(config.name_servers().to_vec()),
-            opts.clone(),
-            conn_provider,
-        );
-        let client = RetryDnsHandle::new(pool, opts.attempts);
+        let transport = DnssecResponseTransport::new(config.name_servers(), opts.clone());
+        let client = RetryDnsHandle::new(transport, opts.attempts);
         Ok(Self::from_dns_handle(client, anchor))
     }
 

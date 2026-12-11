@@ -37,8 +37,8 @@ use satspath_core::pointer::BitcoinNetwork;
 use satspath_core::profile::{PaymentMethod, PaymentProfile};
 use satspath_core::resolver::{ChainResolver, ProfileResolver};
 use satspath_core::resolvers::bip353::{
-    root_trust_anchors, verify_dnssec_zone_chain, Bip353Resolver, DnssecZoneLink,
-    HickoryDnssecTxtResolver, ICANN_ROOT_KSK_20326_TAG, ICANN_ROOT_KSK_38696_B64,
+    root_trust_anchors, verify_dnssec_zone_chain, Bip353Resolver, DnssecResponseTransport,
+    DnssecZoneLink, HickoryDnssecTxtResolver, ICANN_ROOT_KSK_20326_TAG, ICANN_ROOT_KSK_38696_B64,
     ICANN_ROOT_KSK_38696_TAG,
 };
 use satspath_core::SatsPathError;
@@ -1960,10 +1960,7 @@ async fn readiness_signed_cname_chain_bounds_hops_and_proof_ttl() {
 
 #[tokio::test]
 async fn readiness_udp_truncation_uses_tcp_and_dns_transport_errors_fail_closed() {
-    use hickory_resolver::{
-        config::{NameServerConfig, NameServerConfigGroup, Protocol, ResolverOpts},
-        name_server::{GenericConnector, NameServerPool, TokioRuntimeProvider},
-    };
+    use hickory_resolver::config::{NameServerConfig, Protocol, ResolverOpts};
     use std::{
         sync::atomic::{AtomicUsize, Ordering},
         time::Duration,
@@ -2039,6 +2036,14 @@ async fn readiness_udp_truncation_uses_tcp_and_dns_transport_errors_fail_closed(
                         let mut response = server.answer(&request);
                         if name == &owner && request.queries()[0].query_type() == RecordType::TXT {
                             tcp_txt.fetch_add(1, Ordering::Relaxed);
+                            let signatures: Vec<_> = response
+                                .answers_mut()
+                                .extract_if(.., |record| record.record_type() == RecordType::RRSIG)
+                                .collect();
+                            assert!(!signatures.is_empty());
+                            for signature in signatures {
+                                response.add_additional(signature);
+                            }
                         } else if name.to_ascii().starts_with("servfail.") {
                             response.set_response_code(ResponseCode::ServFail);
                         }
@@ -2059,36 +2064,30 @@ async fn readiness_udp_truncation_uses_tcp_and_dns_transport_errors_fail_closed(
     opts.validate = true;
     let servers =
         [Protocol::Udp, Protocol::Tcp].map(|protocol| NameServerConfig::new(endpoint, protocol));
-    let pool = NameServerPool::from_config(
-        NameServerConfigGroup::from(servers.to_vec()),
-        opts,
-        GenericConnector::new(TokioRuntimeProvider::new()),
+    let now = fixture.txt_rrsigs[0].sig_expiration() - 1;
+    let transport = DnssecResponseTransport::new(&servers, opts);
+    let resolver = HickoryDnssecTxtResolver::with_dns_handle_and_clock(
+        transport,
+        fixture.trust_anchor,
+        move || now,
     );
-    let resolver =
-        HickoryDnssecTxtResolver::with_dns_handle_and_clock(pool, fixture.trust_anchor, || {
-            READINESS_TIME
-        });
     let query = |alias| {
         timeout(
             Duration::from_secs(4),
-            resolve_bip353_with(
-                &resolver,
-                alias,
-                DnssecPolicy::Strict,
-                i64::from(READINESS_TIME),
-            ),
+            resolve_bip353_with(&resolver, alias, DnssecPolicy::Strict, i64::from(now)),
         )
     };
     let accepted = query(READINESS_ALIAS).await.unwrap().unwrap();
     assert_eq!(accepted.bitcoin_uri, uri);
+    assert_eq!(accepted.ttl_seconds, Some(1));
+    assert!(accepted
+        .require_fresh_dnssec_at(i64::from(now) + 1)
+        .is_err());
     assert!(truncated.load(Ordering::Relaxed) > 0);
     assert!(tcp_txt.load(Ordering::Relaxed) > 0);
     let signed_absence = query("nsec-nxdomain@satspath.dev").await.unwrap();
     assert!(
-        matches!(
-            signed_absence,
-            Err(SatsPathError::AliasNotFound(_) | SatsPathError::NetworkError(_))
-        ),
+        matches!(signed_absence, Err(SatsPathError::AliasNotFound(_))),
         "{signed_absence:?}"
     );
     for name in [

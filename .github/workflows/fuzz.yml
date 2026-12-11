@@ -11,6 +11,7 @@ on:
       - '.github/workflows/fuzz.yml'
       - 'Cargo.toml'
       - 'crates/satspath-core/**'
+      - 'crates/satspath-handoff/**'
       - 'crates/satspath-router/**'
 
 concurrency:

@@ -17,10 +17,13 @@ addresses and signed invoices in the fixtures are inputs to validators.
 
 ## Reproduce
 
+The regtest script requires a running Docker daemon and `jq`.
+
 ```sh
 cargo test -p satspath-core --test dnssec_integration
 cargo test -p satspath-core -p satspath-handoff -p satspath-router readiness_
 cargo test -p satspath-router --test wallet_executor_integration
+cargo build -p satspath-cli
 bin/test-regtest-handoffs
 cargo +nightly fuzz run fuzz_dnssec_proof -- -max_total_time=60 -max_len=262144
 cargo +nightly fuzz run fuzz_wallet_payload -- -max_total_time=60
@@ -38,9 +41,9 @@ runs 60-second PR jobs and longer scheduled jobs. Use
 - BOLT11 currently passes until its exact expiry. A 60-second minimum lifetime
   and a wallet replay policy need explicit requirements and integration tests.
 - The TTL regression covers expiry of issued handoff evidence. Cache
-  re-query after expiry is a separate scenario. The wire-level NXDOMAIN
-  can surface as a resolver transport error after Hickory strips denial data.
-  Offline negative proofs independently cover authenticated denial.
+  re-query after expiry is a separate scenario. The loopback regression
+  checks that an authenticated wire-level NXDOMAIN returns `AliasNotFound`.
+  Transport failures and denials without proof cannot produce that result.
 - WASM parity covers the signed-profile on-chain path. Native and browser
   parity for all rails, end-to-end DoT and packet capture, browser log/crash
   report inspection, and memory/runtime profiling remain separate checks.
