@@ -1,0 +1,26 @@
+name: BOLT12 public fixture inventory
+on:
+  push:
+    branches: [ops/verify-public-bolt12-fixtures]
+permissions:
+  contents: read
+jobs:
+  dns:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check public DNSSEC and candidate payment TXT records
+        run: |
+          set -euo pipefail
+          query() {
+            curl -fsSG --max-time 10 https://dns.google/resolve \
+              --data-urlencode "name=$1" --data-urlencode "type=$2" --data do=1
+          }
+          {
+            echo '### Public BOLT12 fixture inventory'
+            query satspath.com DS | jq -r '"Zone DS: status=\(.Status), AD=\(.AD), DS=\([.Answer[]? | select(.type==43)] | length)"'
+            for alias in chelo truja bolt12 signet-bolt12 testnet-bolt12; do
+              query "$alias.user._bitcoin-payment.satspath.com" TXT |
+                jq -r --arg alias "$alias" '"\($alias): status=\(.Status), AD=\(.AD), TXT=\([.Answer[]? | select(.type==16)] | length), BOLT12=\([.Answer[]? | select(.type==16 and (.data | gsub("\"[[:space:]]+\"";"") | test("lno1";"i")))] | length)"'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
