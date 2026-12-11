@@ -33,15 +33,6 @@ partially configured persistent fixture fails the checks. The fixture server
 binds to loopback and accepts GET requests with the loopback authority or the
 exact public HTTPS tunnel host.
 
-To test a branch before merging, dispatch the Daemon End-to-End Suite with
-`public_onchain_alias`, `ark_alias` and `ark_operator_key`. To test just the
-disposable Lightning fixture, provide `ephemeral_lightning=true`.
-
-When choosing a new DNS provider, use the manual Daemon End-to-End Suite input
-`probe_dnssec_domains` to check that each authoritative zone has a public,
-authenticated DS record. The strict rail checks also validate the complete
-chain and the BIP-353 TXT record for each configured alias.
-
 The public Lightning producer verifies the signed profile and HTTPS method
 ownership, fetches a fresh 2,500-sat invoice and passes a temporary quote to
 `satspath check-handoff` in a separate process. The CLI independently checks
@@ -51,3 +42,12 @@ expired invoices and incompatible payer bounds. A manual run needs a built CLI
 at the absolute path `SATSPATH_NATIVE_CLI` (the disposable script defaults to
 `target/debug/satspath`). The daemon-specific public evidence is tracked in
 [#205](https://github.com/satspath/satspath/issues/205).
+
+To test a branch before merging, dispatch the Daemon End-to-End Suite with
+`public_onchain_alias`, `ark_alias` and `ark_operator_key`. To test just the
+disposable Lightning fixture, provide `ephemeral_lightning=true`.
+
+When choosing a new DNS provider, use the manual Daemon End-to-End Suite input
+`probe_dnssec_domains` to check that each authoritative zone has a public,
+authenticated DS record. The strict rail checks also validate the complete
+chain and the BIP-353 TXT record for each configured alias.
