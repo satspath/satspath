@@ -270,13 +270,6 @@ pub fn validate_request(request: &HandoffRequest<ArkNetwork>) -> Result<(), Hand
     if request.rail != HandoffRail::Ark {
         return Err(HandoffError::UnsupportedRail(request.rail));
     }
-    if request.network == ArkNetwork::Bitcoin {
-        return Err(HandoffError::InvalidRequest(
-            SatsPathError::InvalidPaymentPointer(
-                "Ark DNS handoffs require a supported test network".into(),
-            ),
-        ));
-    }
     crate::validation::validate_amount_sats(request.amount_sats)
         .map_err(HandoffError::InvalidRequest)
 }
@@ -295,10 +288,17 @@ pub fn ark_handoff_from_bip353_at(
     resolution.require_fresh_dnssec_at(now)?;
     crate::validation::validate_amount_sats(amount_sats)?;
     let parsed = parse_bip321(&resolution.bitcoin_uri)?;
+    if parsed.sp_profile.is_some() || parsed.sp_profile_hash.is_some() {
+        bail!("Ark DNS handoffs require a direct DNS instruction");
+    }
     let mut address = None;
     for instruction in &parsed.instructions {
         match instruction {
-            Bip321Instruction::ArkAddress { address: value } => address = Some(value),
+            Bip321Instruction::ArkAddress { address: value } => {
+                if address.replace(value).is_some() {
+                    bail!("record contains duplicate Ark address");
+                }
+            }
             Bip321Instruction::Unknown {
                 key,
                 required: false,
@@ -376,4 +376,319 @@ pub fn prepare_ark_dns_handoff_at(
             expires_at,
         },
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bech32::ToBase32;
+    use bitcoin::secp256k1::{Parity, XOnlyPublicKey};
+
+    // Public fixture from https://docs.arkadeos.com/wallets/getting-started/addresses
+    const MAINNET_ARK_ADDRESS: &str = "ark1qzpq904am6clw3pgqwyh4p02708fy4xs0hcpwt7rwfdttuxsjameetl3ujgrw8089sl27rtp79aqcl0xspkahwnm4teg5lmhe47pxulw9m6rn8";
+    // Public compressed secp256k1 fixture point (reused from satspath-router Ark tests).
+    const OTHER_OPERATOR_PUBKEY: &str =
+        "03c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5";
+    const NOW: i64 = 1_700_000_000;
+
+    fn mainnet_keys() -> (PublicKey, XOnlyPublicKey) {
+        let (mainnet, operator, output) =
+            satspath_handoff::ark_address(MAINNET_ARK_ADDRESS).unwrap();
+        assert!(mainnet);
+        (operator.public_key(Parity::Even), output)
+    }
+
+    fn encode_ark_address(hrp: &str, operator: PublicKey, output: XOnlyPublicKey) -> String {
+        let mut bytes = Vec::with_capacity(65);
+        bytes.push(0);
+        bytes.extend_from_slice(&operator.x_only_public_key().0.serialize());
+        bytes.extend_from_slice(&output.serialize());
+        bech32::encode(hrp, bytes.to_base32(), bech32::Variant::Bech32m).unwrap()
+    }
+
+    fn discovery(
+        network: &str,
+        operator: PublicKey,
+        vtxo_min_sats: u64,
+        vtxo_max_sats: Option<u64>,
+    ) -> ArkAspDiscovery {
+        ArkAspDiscovery::new(
+            ArkAspInfo {
+                pubkey: operator.to_string(),
+                network: network.into(),
+                round_interval_secs: None,
+                vtxo_tree_expiry: None,
+                unilateral_exit_delay: 512,
+                dust_limit_sats: 330,
+                boarding_descriptor_template: None,
+                fees: None,
+            },
+            vtxo_min_sats,
+            vtxo_max_sats,
+        )
+        .unwrap()
+    }
+
+    fn request(alias: &str, amount_sats: u64, network: ArkNetwork) -> HandoffRequest<ArkNetwork> {
+        HandoffRequest {
+            alias: alias.into(),
+            amount_sats,
+            network,
+            rail: HandoffRail::Ark,
+        }
+    }
+
+    fn resolution(alias: &str, bitcoin_uri: String) -> Bip353Resolution {
+        Bip353Resolution {
+            name: parse_bip353_name(alias).unwrap(),
+            bitcoin_uri,
+            dnssec_validated: true,
+            ttl_seconds: Some(300),
+            resolved_at: NOW,
+            warnings: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn validate_request_accepts_bitcoin_and_test_networks_and_checks_rail_and_amount() {
+        for network in [
+            ArkNetwork::Bitcoin,
+            ArkNetwork::Testnet,
+            ArkNetwork::Signet,
+            ArkNetwork::Regtest,
+            ArkNetwork::Mutinynet,
+        ] {
+            assert!(
+                validate_request(&request("alice@example.com", 1_000, network)).is_ok(),
+                "{network:?}"
+            );
+        }
+
+        for rail in [
+            HandoffRail::Onchain,
+            HandoffRail::SilentPayment,
+            HandoffRail::Lightning,
+            HandoffRail::Bolt12,
+        ] {
+            let req = HandoffRequest {
+                rail,
+                ..request("alice@example.com", 1_000, ArkNetwork::Bitcoin)
+            };
+            assert!(matches!(
+                validate_request(&req),
+                Err(HandoffError::UnsupportedRail(actual)) if actual == rail
+            ));
+        }
+
+        for amount in [0, crate::validation::MAX_PREVIEW_AMOUNT_SATS + 1] {
+            assert!(matches!(
+                validate_request(&request("alice@example.com", amount, ArkNetwork::Bitcoin)),
+                Err(HandoffError::InvalidRequest(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn prepare_mainnet_ark_dns_handoff_accepts_bitcoin_and_mainnet_asp_names() {
+        let (operator, _) = mainnet_keys();
+        let req = request("alice@example.com", 1_000, ArkNetwork::Bitcoin);
+        let res = resolution(
+            "alice@example.com",
+            format!(
+                "bitcoin:?ark={MAINNET_ARK_ADDRESS}&amount=0.00001000&label=Coffee&message=Thanks"
+            ),
+        );
+        let expected_uri = format!("bitcoin:?ark={MAINNET_ARK_ADDRESS}&amount=0.00001000");
+
+        for asp_network in ["bitcoin", "mainnet"] {
+            let asp = discovery(asp_network, operator, 1_000, Some(2_000));
+            let prepared =
+                prepare_ark_dns_handoff_at(&req, &res, &asp, operator, NOW + 299).unwrap();
+            assert_eq!(prepared.alias, "₿alice@example.com");
+            assert_eq!(prepared.amount_sats, 1_000);
+            assert_eq!(prepared.network, ArkNetwork::Bitcoin);
+            assert_eq!(prepared.rail, HandoffRail::Ark);
+            assert_eq!(prepared.payment_uri, expected_uri);
+            assert_eq!(
+                prepared.proof,
+                HandoffProof::Dnssec {
+                    dns_name: "alice.user._bitcoin-payment.example.com".into(),
+                    expires_at: NOW + 300,
+                }
+            );
+            assert_eq!(
+                serde_json::to_value(&prepared).unwrap()["network"],
+                "bitcoin"
+            );
+        }
+
+        let amountless_res = resolution(
+            "alice@example.com",
+            format!("bitcoin:?ark={MAINNET_ARK_ADDRESS}"),
+        );
+        let amountless_req = request("Alice@EXAMPLE.COM", 2_000, ArkNetwork::Bitcoin);
+        let asp = discovery("bitcoin", operator, 1_000, Some(2_000));
+        let prepared =
+            prepare_ark_dns_handoff_at(&amountless_req, &amountless_res, &asp, operator, NOW)
+                .unwrap();
+        assert_eq!(prepared.alias, "₿Alice@EXAMPLE.COM");
+        assert_eq!(
+            prepared.payment_uri,
+            format!("bitcoin:?ark={MAINNET_ARK_ADDRESS}&amount=0.00002000")
+        );
+    }
+
+    #[test]
+    fn prepare_mainnet_ark_dns_handoff_enforces_dnssec_name_pin_network_and_vtxo_limits() {
+        let (operator, output) = mainnet_keys();
+        let other_operator: PublicKey = OTHER_OPERATOR_PUBKEY.parse().unwrap();
+        let req = request("alice@example.com", 1_000, ArkNetwork::Bitcoin);
+        let res = resolution(
+            "alice@example.com",
+            format!("bitcoin:?ark={MAINNET_ARK_ADDRESS}&amount=0.00001000"),
+        );
+        let asp = discovery("bitcoin", operator, 1_000, Some(2_000));
+
+        // DNSSEC freshness and validation
+        assert!(prepare_ark_dns_handoff_at(&req, &res, &asp, operator, NOW - 1).is_err());
+        assert!(prepare_ark_dns_handoff_at(&req, &res, &asp, operator, NOW + 300).is_err());
+        let mut unsigned = res.clone();
+        unsigned.dnssec_validated = false;
+        assert!(matches!(
+            prepare_ark_dns_handoff_at(&req, &unsigned, &asp, operator, NOW),
+            Err(HandoffError::Rejected(_))
+        ));
+        let mut no_ttl = res.clone();
+        no_ttl.ttl_seconds = None;
+        assert!(prepare_ark_dns_handoff_at(&req, &no_ttl, &asp, operator, NOW).is_err());
+
+        // Alias binding and published amount binding
+        let wrong_alias = request("bob@example.com", 1_000, ArkNetwork::Bitcoin);
+        assert!(prepare_ark_dns_handoff_at(&wrong_alias, &res, &asp, operator, NOW).is_err());
+        let wrong_amount = request("alice@example.com", 1_001, ArkNetwork::Bitcoin);
+        assert!(prepare_ark_dns_handoff_at(&wrong_amount, &res, &asp, operator, NOW).is_err());
+
+        // Operator pin and discovered ASP key checks
+        let other_asp = discovery("bitcoin", other_operator, 1_000, Some(2_000));
+        assert!(prepare_ark_dns_handoff_at(&req, &res, &other_asp, other_operator, NOW).is_err());
+        assert!(prepare_ark_dns_handoff_at(&req, &res, &other_asp, operator, NOW).is_err());
+
+        // Address and ASP network checks
+        let tark_address = encode_ark_address("tark", operator, output);
+        let tark_res = resolution(
+            "alice@example.com",
+            format!("bitcoin:?ark={tark_address}&amount=0.00001000"),
+        );
+        assert!(prepare_ark_dns_handoff_at(&req, &tark_res, &asp, operator, NOW).is_err());
+        for wrong_network in ["signet", "mutinynet", "testnet", "regtest"] {
+            let wrong_asp = discovery(wrong_network, operator, 1_000, Some(2_000));
+            assert!(
+                prepare_ark_dns_handoff_at(&req, &res, &wrong_asp, operator, NOW).is_err(),
+                "{wrong_network}"
+            );
+        }
+
+        // VTXO minimum, maximum, and ASP dust limits
+        let amountless = resolution(
+            "alice@example.com",
+            format!("bitcoin:?ark={MAINNET_ARK_ADDRESS}"),
+        );
+        for amount in [999, 2_001] {
+            let out_of_range = request("alice@example.com", amount, ArkNetwork::Bitcoin);
+            assert!(
+                prepare_ark_dns_handoff_at(&out_of_range, &amountless, &asp, operator, NOW)
+                    .is_err(),
+                "{amount}"
+            );
+        }
+        let low_min_asp = discovery("bitcoin", operator, 100, Some(2_000));
+        let below_dust = request("alice@example.com", 329, ArkNetwork::Bitcoin);
+        assert!(
+            prepare_ark_dns_handoff_at(&below_dust, &amountless, &low_min_asp, operator, NOW)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn prepare_mainnet_ark_dns_handoff_rejects_ambiguous_or_duplicate_instructions() {
+        let (operator, _) = mainnet_keys();
+        let req = request("alice@example.com", 1_000, ArkNetwork::Bitcoin);
+        let asp = discovery("bitcoin", operator, 1_000, Some(2_000));
+        let base = format!("bitcoin:?ark={MAINNET_ARK_ADDRESS}");
+
+        for uri in [
+            format!("{base}&ark={MAINNET_ARK_ADDRESS}"),
+            format!("{base}&ARK={MAINNET_ARK_ADDRESS}"),
+            format!("{base}&%61rk={MAINNET_ARK_ADDRESS}"),
+            format!("{base}&amount=0.00001000&amount=0.00001000"),
+            format!("{base}&amount=0.00001000&Amount=0.00001000"),
+            format!("{base}&amount=0.00001000&%61mount=0.00001000"),
+            format!("bitcoin:bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq?ark={MAINNET_ARK_ADDRESS}"),
+            format!("{base}&lno=lno1example"),
+            format!("{base}&lightning=lnbc1example"),
+            format!("{base}&sp=sp1example"),
+            format!("{base}&payjoin=https%3A%2F%2Fexample.com"),
+            format!("{base}&sp-profile-version=1"),
+            format!("{base}&req-future=1"),
+            format!("{base}&REQ%2Dfuture=1"),
+            format!("{base}&sp-profile=https%3A%2F%2Fexample.com%2Fprofile"),
+            format!("{base}&sp-profile-hash=abc123"),
+            "bitcoin:?amount=0.00001000".into(),
+            format!("{base}#extra"),
+        ] {
+            let res = resolution("alice@example.com", uri.clone());
+            assert!(
+                prepare_ark_dns_handoff_at(&req, &res, &asp, operator, NOW).is_err(),
+                "accepted ambiguous URI: {uri}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_networks_remain_distinct_from_bitcoin_and_each_other() {
+        let (operator, output) = mainnet_keys();
+        let tark_address = encode_ark_address("tark", operator, output);
+        let tark_res = resolution(
+            "alice@example.com",
+            format!("bitcoin:?ark={tark_address}&amount=0.00001000"),
+        );
+        let mainnet_res = resolution(
+            "alice@example.com",
+            format!("bitcoin:?ark={MAINNET_ARK_ADDRESS}&amount=0.00001000"),
+        );
+        let all_asp_networks = ["bitcoin", "testnet", "signet", "regtest", "mutinynet"];
+
+        for (network, asp_name) in [
+            (ArkNetwork::Testnet, "testnet"),
+            (ArkNetwork::Signet, "signet"),
+            (ArkNetwork::Regtest, "regtest"),
+            (ArkNetwork::Mutinynet, "mutinynet"),
+        ] {
+            let req = request("alice@example.com", 1_000, network);
+            let matching_asp = discovery(asp_name, operator, 1_000, Some(2_000));
+            let prepared =
+                prepare_ark_dns_handoff_at(&req, &tark_res, &matching_asp, operator, NOW).unwrap();
+            assert_eq!(prepared.network, network);
+            assert_eq!(
+                serde_json::to_value(&prepared).unwrap()["network"],
+                asp_name
+            );
+            assert!(
+                prepare_ark_dns_handoff_at(&req, &mainnet_res, &matching_asp, operator, NOW)
+                    .is_err(),
+                "{network:?} accepted mainnet Ark address"
+            );
+
+            for other_asp_name in all_asp_networks {
+                if other_asp_name == asp_name {
+                    continue;
+                }
+                let other_asp = discovery(other_asp_name, operator, 1_000, Some(2_000));
+                assert!(
+                    prepare_ark_dns_handoff_at(&req, &tark_res, &other_asp, operator, NOW).is_err(),
+                    "{network:?} accepted ASP network {other_asp_name}"
+                );
+            }
+        }
+    }
 }
