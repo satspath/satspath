@@ -83,11 +83,51 @@ impl Bridge {
     }
 }
 
-fn command(mode: &str, alias: &str) -> Result<Command> {
-    // Fixed trusted source-tree script. No peer-supplied path, shell, or module.
-    let script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../sdk/satspath-p2p/src/bridge.mjs")
-        .canonicalize()?;
+const P2P_BRIDGE_RELATIVE_PATH: &str = "sdk/satspath-p2p/src/bridge.mjs";
+
+/// Resolves a fixed SDK script path inside an explicitly configured trusted local checkout.
+/// Rejects unset, empty, relative, missing, non-file, or symlink-escaping paths.
+pub(crate) fn resolve_sdk_script(sdk_root: Option<&Path>, relative: &str) -> Result<PathBuf> {
+    let root = sdk_root
+        .filter(|path| !path.as_os_str().is_empty())
+        .context(
+        "SATSPATH_SDK_ROOT is not configured; set it to a trusted local satspath-sdk checkout path",
+    )?;
+    if !root.is_absolute() {
+        bail!(
+            "SATSPATH_SDK_ROOT must be an absolute path to a trusted local satspath-sdk checkout"
+        );
+    }
+    let rel = Path::new(relative);
+    if rel.is_absolute()
+        || rel
+            .components()
+            .any(|component| !matches!(component, std::path::Component::Normal(_)))
+    {
+        bail!("SDK script path must be a normalized relative path");
+    }
+    let canonical_root = root
+        .canonicalize()
+        .context("invalid SATSPATH_SDK_ROOT directory")?;
+    if !canonical_root.is_dir() {
+        bail!("SATSPATH_SDK_ROOT must be a directory");
+    }
+    let script = canonical_root
+        .join(rel)
+        .canonicalize()
+        .with_context(|| format!("missing {relative} under SATSPATH_SDK_ROOT"))?;
+    if !script.starts_with(&canonical_root) {
+        bail!("SDK script path escapes SATSPATH_SDK_ROOT");
+    }
+    if !script.is_file() {
+        bail!("SDK script path is not a regular file");
+    }
+    Ok(script)
+}
+
+fn command_with_root(sdk_root: Option<&Path>, mode: &str, alias: &str) -> Result<Command> {
+    // Fixed trusted script under an explicit SATSPATH_SDK_ROOT. No peer-supplied path, shell, or download.
+    let script = resolve_sdk_script(sdk_root, P2P_BRIDGE_RELATIVE_PATH)?;
     let mut cmd = Command::new("node");
     cmd.arg(script)
         .arg(mode)
@@ -104,6 +144,11 @@ fn command(mode: &str, alias: &str) -> Result<Command> {
         }
     }
     Ok(cmd)
+}
+
+fn command(mode: &str, alias: &str) -> Result<Command> {
+    let sdk_root = std::env::var_os("SATSPATH_SDK_ROOT").map(PathBuf::from);
+    command_with_root(sdk_root.as_deref(), mode, alias)
 }
 
 pub(crate) fn validate_candidate(
@@ -536,11 +581,55 @@ mod tests {
     }
     #[test]
     fn process_arguments_are_fixed_and_environment_is_filtered() {
-        let command = command("resolve", "alice@example.com; echo secret").unwrap();
+        let sdk_root = tempfile::tempdir().unwrap();
+        let bridge = sdk_root.path().join(P2P_BRIDGE_RELATIVE_PATH);
+        std::fs::create_dir_all(bridge.parent().unwrap()).unwrap();
+        std::fs::write(&bridge, b"// test stub\n").unwrap();
+        let expected_script = bridge.canonicalize().unwrap();
+
+        let command = command_with_root(
+            Some(sdk_root.path()),
+            "resolve",
+            "alice@example.com; echo secret",
+        )
+        .unwrap();
         let std = command.as_std();
         assert_eq!(std.get_program(), "node");
-        assert_eq!(std.get_args().count(), 3);
+        let args: Vec<_> = std.get_args().collect();
+        assert_eq!(args.len(), 3);
+        assert_eq!(args[0], expected_script.as_os_str());
+        assert_eq!(args[1], "resolve");
+        assert_eq!(args[2], "alice@example.com; echo secret");
         assert!(!std.get_envs().any(|(key, _)| key == "SATSPATHD_AUTH_TOKEN"));
+        assert!(!std.get_envs().any(|(key, _)| key == "SATSPATH_SDK_ROOT"));
+    }
+
+    #[test]
+    fn sdk_root_validation_fails_closed() {
+        assert!(resolve_sdk_script(None, P2P_BRIDGE_RELATIVE_PATH).is_err());
+        assert!(resolve_sdk_script(Some(Path::new("")), P2P_BRIDGE_RELATIVE_PATH).is_err());
+        assert!(
+            resolve_sdk_script(Some(Path::new("relative/sdk")), P2P_BRIDGE_RELATIVE_PATH).is_err()
+        );
+
+        let empty_root = tempfile::tempdir().unwrap();
+        assert!(resolve_sdk_script(Some(empty_root.path()), P2P_BRIDGE_RELATIVE_PATH).is_err());
+        assert!(resolve_sdk_script(Some(empty_root.path()), "../escape.mjs").is_err());
+
+        let file_root = empty_root.path().join("not-a-dir");
+        std::fs::write(&file_root, b"x").unwrap();
+        assert!(resolve_sdk_script(Some(&file_root), P2P_BRIDGE_RELATIVE_PATH).is_err());
+
+        #[cfg(unix)]
+        {
+            let outside = tempfile::tempdir().unwrap();
+            let outside_script = outside.path().join("bridge.mjs");
+            std::fs::write(&outside_script, b"// outside\n").unwrap();
+            let escaped = empty_root.path().join(P2P_BRIDGE_RELATIVE_PATH);
+            std::fs::create_dir_all(escaped.parent().unwrap()).unwrap();
+            std::os::unix::fs::symlink(&outside_script, &escaped).unwrap();
+            assert!(resolve_sdk_script(Some(empty_root.path()), P2P_BRIDGE_RELATIVE_PATH).is_err());
+        }
     }
 
     #[tokio::test]

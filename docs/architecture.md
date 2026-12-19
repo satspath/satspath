@@ -65,12 +65,12 @@ satspath/
 │   │       └── v2_api.rs       #   S2S v2 authoritative resolution & witness proof envelopes
 │   ├── satspath-witness/       # Witness/cosigning library; src/bin/satspath-gossip.rs monitor
 │   ├── satspath-conformance/   # Incremental conformance runner and vectors
-│   ├── satspath-wasm/          # WebAssembly bindings for browser and web wallet integrations
 │   ├── satspath-swaps/         # Experimental testnet/regtest swap scaffolding (submarine/reverse)
 │   └── satspath-pqc/           # Experimental post-quantum hybrid signature research module (ML-DSA-65)
-├── sdk/satspath-p2p/           # Optional Node.js Hyperswarm P2P profile transport
 └── proxy-workers/bolt12/       # Experimental BOLT12 HTTP worker scaffold (dummy invoice; backend TODO)
 ```
+
+> **External SDK repository:** `crates/satspath-sdk`, `crates/satspath-wasm`, `sdk/satspath-p2p`, `sdk/wallet-adapter`, `sdk/alias-claim`, and `examples/wasm-vite` live in [`satspath/satspath-sdk`](https://github.com/satspath/satspath-sdk). `satspathd --p2p` optionally spawns `sdk/satspath-p2p/src/bridge.mjs` only from an explicitly configured `SATSPATH_SDK_ROOT` checkout.
 
 ### Crate Responsibilities & Maturity
 
@@ -83,7 +83,6 @@ satspath/
 | **`satspathd`** | **IMPLEMENTED** | Server-to-server daemon exposing authenticated profile endpoints, transparency logs, signed checkpoints, and rate-limiting defenses. |
 | **`satspath-witness`**| **COMPONENTS IMPLEMENTED** | Cosigning/verification library plus gossip monitor binary. Not a complete daemon-integrated witness service or deployed federation. |
 | **`satspath-conformance`** | **INCREMENTAL** | Runner/vectors with [explicit coverage limits](../crates/satspath-conformance/README.md). |
-| **`satspath-wasm`** | **PREVIEW** | Shared native profile validation. Browser transports support a local registry, HTTPS, and DNSSEC BIP-353 discovery. Nostr and durable continuity use native core. |
 | **`satspath-swaps`** | **EXPERIMENTAL**| Testnet/regtest scaffolding for Boltz v2 swaps. Encrypted local store (AES-256-GCM) and claim/refund tx builders for testnet only. |
 | **`satspath-pqc`** | **RESEARCH** | Research prototype testing hybrid classical + post-quantum signatures (`secp256k1` + ML-DSA-65). Not part of the production safety claim. |
 

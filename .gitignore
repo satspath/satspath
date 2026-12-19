@@ -8,12 +8,11 @@ Cargo.lock
 !fuzz/Cargo.lock
 node_modules/
 
-# Intermediate WASM build output (use `make build-wasm-wallet` to regenerate)
+# Intermediate WASM build output (built in satspath-sdk)
 wallet/public/satspath-wasm-pkg/
 
 # Wallet dist
 wallet/dist/
 
-# Generated WASM SDK packages
+# Generated packages
 /pkg/
-/examples/wasm-vite/dist/

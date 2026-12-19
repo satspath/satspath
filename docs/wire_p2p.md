@@ -187,13 +187,14 @@ Connection state can explain discovery failures, but it does not prove payment s
 
 ## Reference Implementation
 
-The reference P2P transport lives in:
+The reference P2P transport lives in [`satspath-sdk`](https://github.com/satspath/satspath-sdk):
 
 ```txt
 sdk/satspath-p2p/
 ```
 
-The daemon can start an optional bridge:
+The daemon can start an optional bridge when `SATSPATH_SDK_ROOT` points to a
+trusted local `satspath-sdk` checkout:
 
 ```txt
 satspathd --p2p

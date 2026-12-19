@@ -181,8 +181,10 @@ Implementations MAY configure fallback relays. The Rust implementation reads `SA
 
 ## P2P Resolver
 
-The current experimental SDK is `sdk/satspath-p2p`. `satspathd --p2p` manages an
-optional Hyperswarm sidecar and exposes authenticated candidate resolution. Bare
+The current experimental SDK (`sdk/satspath-p2p`) lives in
+[`satspath-sdk`](https://github.com/satspath/satspath-sdk). `satspathd --p2p`
+manages an optional Hyperswarm sidecar from an explicitly configured
+`SATSPATH_SDK_ROOT` checkout and exposes authenticated candidate resolution. Bare
 profiles lack remote transparency proofs, so candidates are never automatically
 imported or used for daemon routing. See [daemon bridge](satspathd_hyperswarm.md).
 Historical Pear wire notes below are not the current SDK framing specification.

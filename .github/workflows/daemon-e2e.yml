@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       rehearse_public_release:
-        description: Gate and package Cargo and WASM without publishing
+        description: Gate and package core Cargo crates without publishing
         type: boolean
         default: false
       ephemeral_lightning:
@@ -304,7 +304,6 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearse_public_release }}
     permissions:
       contents: read
-      id-token: write
     uses: ./.github/workflows/publish.yml
     with:
       onchain_alias: ${{ inputs.public_onchain_alias }}

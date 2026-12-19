@@ -21,7 +21,7 @@ pub(crate) const IDENTITY_SUBDIR: &str = "identity";
     version = "0.1.0"
 )]
 pub(crate) struct Cli {
-    /// Enable experimental public-profile Hyperswarm transport (requires Node >=20 and SDK npm ci).
+    /// Enable experimental public-profile Hyperswarm transport (requires Node >=20 and SATSPATH_SDK_ROOT).
     #[arg(long)]
     pub(crate) p2p: bool,
     /// HTTP bind address. Defaults to SATSPATHD_BIND or 127.0.0.1:9737.

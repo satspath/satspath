@@ -63,7 +63,7 @@ handoff) and applies provider-specific limits only.
 
 ### Inspect receive methods before publishing
 
-The [wallet adapter](SDK_QUICKSTART.md#read-only-wallet-adapter) runs a separate
+The [wallet adapter (satspath-sdk)](https://github.com/satspath/satspath-sdk/blob/main/docs/SDK_QUICKSTART.md#read-only-wallet-adapter) runs a separate
 mainnet check with one or more public receive methods. It accepts the
 [Arkade wallet readers](https://arkade-os.github.io/ts-sdk/classes/Wallet.html)
 and raw operator discovery data. The result reports whether the operator
@@ -80,7 +80,7 @@ the Lightning Address to a signed SatsPath profile.
 
 The result contains only check outcomes, network and amount. It is safe to
 display as a diagnostic. It always returns `canPay: false` and
-`ownershipVerified: false`. For offline preview helpers, `sdk/wallet-adapter`
+`ownershipVerified: false`. In [`satspath-sdk`](https://github.com/satspath/satspath-sdk), for offline preview helpers, `sdk/wallet-adapter`
 (`@satspath/wasm/wallet`) also exports `inspectArkadeLnurlMetadata` (validates
 exact `https://arkade.money/lnurl/<32 lowercase hex>` `payRequest` metadata,
 exact `${url}/callback`, and provider-specific `minSendable`/`maxSendable`

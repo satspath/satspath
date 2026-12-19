@@ -28,7 +28,7 @@ profile. Unsupported BOLT12, Ark, Silent Payments and swaps fail closed until
 their wallet-specific approval and confirmation paths exist.
 
 See the complete native approval/dispatch example in
-[`SDK_QUICKSTART.md`](SDK_QUICKSTART.md#4-native-wallet-approval-and-dispatch),
+[`SDK_QUICKSTART.md` (satspath-sdk)](https://github.com/satspath/satspath-sdk/blob/main/docs/SDK_QUICKSTART.md#4-native-wallet-approval-and-dispatch),
 executable regressions in
 [`wallet_executor_integration.rs`](../crates/satspath-router/tests/wallet_executor_integration.rs),
 and remaining per-wallet integration guides (`docs/integrations/`) and

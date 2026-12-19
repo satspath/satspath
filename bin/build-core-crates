@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+destination=${1:?usage: bash bin/build-core-crates OUTPUT_DIR}
+mkdir -p "$destination"
+destination=$(realpath "$destination")
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+
+packages=(satspath-handoff satspath-pqc satspath-core satspath-router satspath-swaps satspath-cli)
+metadata=$(cargo metadata --locked --no-deps --format-version 1)
+version=$(jq -er '.packages[] | select(.name == "satspath-core") | .version' <<<"$metadata")
+for package in "${packages[@]}"; do
+  pkg_version=$(jq -er --arg name "$package" '.packages[] | select(.name == $name) | .version' <<<"$metadata")
+  if [[ "$pkg_version" != "$version" ]]; then
+    printf 'version mismatch for %s: expected %s, got %s\n' "$package" "$version" "$pkg_version" >&2
+    exit 1
+  fi
+done
+package_args=()
+for package in "${packages[@]}"; do
+  package_args+=(-p "$package")
+done
+cargo package --locked --no-verify --target-dir "$scratch/pack" "${package_args[@]}"
+
+mkdir "$scratch/consumer" "$scratch/consumer/src"
+cat >"$scratch/consumer/src/main.rs" <<'EOF'
+use satspath_core::{BitcoinNetwork, PaymentMethod};
+use satspath_router::handoff::validate_payload;
+
+fn main() {
+    let address = "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq";
+    let method = PaymentMethod::Onchain {
+        label: "Bitcoin".into(),
+        network: BitcoinNetwork::Mainnet,
+        address: Some(address.into()),
+        silent_payment_pubkey: None,
+        pubkey_hint: None,
+        descriptor_hint: None,
+        address_list: vec![],
+    };
+    let uri = format!("bitcoin:{address}?amount=0.00021000");
+    validate_payload(&method, &uri, "bitcoin", Some(21_000)).expect("valid on-chain handoff");
+    assert!(validate_payload(&method, &uri, "bitcoin", Some(21_001)).is_err());
+}
+EOF
+cat >"$scratch/consumer/Cargo.toml" <<EOF
+[package]
+name = "satspath-core-consumer"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+satspath-core = "=$version"
+satspath-router = "=$version"
+EOF
+for package in "${packages[@]}"; do
+  archive="$scratch/pack/package/$package-$version.crate"
+  tar -xzf "$archive" -C "$scratch"
+  cp "$archive" "$destination/"
+done
+manifest="$scratch/Cargo.toml"
+cat >"$manifest" <<EOF
+[workspace]
+members = [
+    "consumer",
+    "satspath-cli-$version",
+]
+resolver = "2"
+
+[patch.crates-io]
+EOF
+for package in "${packages[@]}"; do
+  # Workspace members cannot also appear in [patch.crates-io].
+  if [[ "$package" == "satspath-cli" ]]; then
+    continue
+  fi
+  printf '%s = { path = "%s/%s-%s" }\n' "$package" "$scratch" "$package" "$version" >>"$manifest"
+done
+cp Cargo.lock "$scratch/Cargo.lock"
+cargo run --quiet --manifest-path "$manifest" --target-dir "$scratch/target" -p satspath-core-consumer
+cargo build --manifest-path "$manifest" --target-dir "$scratch/target" -p satspath-cli --bin satspath
+cp Cargo.lock "$destination/"
+jq -n --arg version "$version" --arg sha "$(git rev-parse HEAD)" \
+  '{version: $version, source_sha: $sha, ecosystem: "cargo"}' >"$destination/provenance.json"
+(cd "$destination" && sha256sum -- *.crate > SHA256SUMS)

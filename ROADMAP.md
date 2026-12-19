@@ -95,7 +95,7 @@ under H4/H5 without duplication.
 Evidence: [capability contract & ignored-test inventory](docs/README.md),
 [H0 implementation plan](docs/implementation-plan-200.md),
 [previous roadmap](docs/v02_roadmap.md),
-[quickstart](docs/SDK_QUICKSTART.md), [PaymentIntent contract](docs/payment_intent.md),
+[quickstart (satspath-sdk)](https://github.com/satspath/satspath-sdk/blob/main/docs/SDK_QUICKSTART.md), [PaymentIntent contract](docs/payment_intent.md),
 [contract & SDK checks](docs/tests/openapi-and-docs.test.mjs),
 [E2E CI](.github/workflows/daemon-e2e.yml).
 
@@ -178,9 +178,10 @@ Evidence: [publishing](.github/workflows/publish.yml),
 **Acceptance:** compilable Rust/TypeScript examples, real WASM artifact testing,
 and an explicit native/browser difference matrix, including DNSSEC evidence.
 
-Evidence: [WASM resolver](crates/satspath-wasm/src/resolver.rs),
-[WASM router](crates/satspath-wasm/src/router.rs),
-[conformance](crates/satspath-conformance/README.md), [WASM CI](.github/workflows/wasm.yml).
+Evidence: [WASM resolver (satspath-sdk)](https://github.com/satspath/satspath-sdk/blob/main/crates/satspath-wasm/src/resolver.rs),
+[WASM router (satspath-sdk)](https://github.com/satspath/satspath-sdk/blob/main/crates/satspath-wasm/src/router.rs),
+[conformance](crates/satspath-conformance/README.md), [Core CI](.github/workflows/ci.yml),
+and [satspath-sdk](https://github.com/satspath/satspath-sdk).
 Npm publication is tracked separately in #189.
 
 ### H5 · P1 — Integrated Lightning and host wallets
@@ -255,7 +256,7 @@ not be presented as mainnet validation.
 
 Evidence: [existing acceptance tests](crates/satspathd/tests/e2e_daemon_flow.rs),
 [BOLT12 proxy](proxy-workers/bolt12/src/index.ts),
-[WASM BOLT12 client](crates/satspath-wasm/src/bolt12.rs),
+[WASM BOLT12 client (satspath-sdk)](https://github.com/satspath/satspath-sdk/blob/main/crates/satspath-wasm/src/bolt12.rs),
 [chain swaps](crates/satspath-swaps/src/chain_swap.rs),
 [reverse swaps](crates/satspath-swaps/src/reverse.rs).
 

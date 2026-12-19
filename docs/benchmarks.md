@@ -14,7 +14,9 @@ cargo bench -p satspath-core --bench core_benches
 cargo bench -p satspath-router --bench router_benches
 ```
 
-### Browser WebAssembly (`satspath-wasm`)
+### Browser WebAssembly (`satspath-wasm`, moved to `satspath-sdk`)
+
+Run from a [`satspath-sdk`](https://github.com/satspath/satspath-sdk) checkout:
 
 ```bash
 cd crates/satspath-wasm

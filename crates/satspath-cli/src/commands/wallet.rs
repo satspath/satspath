@@ -735,8 +735,8 @@ pub fn cmd_wallet_publish(alias: Option<&str>) -> Result<()> {
 
     println!("Exported signed profile to {}", out_path.display());
     println!();
-    println!("Publish it peer-to-peer with the Holepunch SDK:");
-    println!("  cd sdk/satspath-p2p && npm install");
+    println!("Publish it peer-to-peer from a satspath-sdk checkout (https://github.com/satspath/satspath-sdk):");
+    println!("  cd \"$SATSPATH_SDK_ROOT/sdk/satspath-p2p\" && npm ci");
     println!("  node examples/publish.mjs {alias} {}", out_path.display());
     println!();
     println!("Another device can then resolve it:");

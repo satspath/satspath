@@ -244,14 +244,14 @@ The witness protocol requires a $K$-of-$N$ threshold (e.g. 2-of-3 or 3-of-5). If
 | **`crates/satspath-core`** | Canonical JSON, Schnorr crypto, Merkle log, Sparse Merkle state map, resolvers | **IMPLEMENTED** |
 | **`crates/satspath-handoff`** | Strict payment handoff payload validation (BIP-21, BOLT11, network/amount bounds) | **IMPLEMENTED** |
 | **`crates/satspath-router`** | Routing engine, fee consensus, BOLT12 handling, BIP-352 Silent Payments, Ark | **IMPLEMENTED** |
-| **`crates/satspath-sdk`** | Native Rust SDK for DNSSEC resolution, handoff validation, and direct fee comparison | **IMPLEMENTED** |
 | **`crates/satspath-cli`** | Reference command-line client for development and preview flows | **IMPLEMENTED** |
 | **`crates/satspathd`** | Server daemon, REST API, transparency endpoint, token-bucket rate limiting | **IMPLEMENTED** |
 | **`crates/satspath-witness`** | Witness/cosigning library and `satspath-gossip` monitor binary; daemon quorum integration pending | **COMPONENTS IMPLEMENTED** |
 | **`crates/satspath-conformance`** | Incremental protocol conformance runner and vectors; see its coverage limits | **INCREMENTAL** |
-| **`crates/satspath-wasm`** | WebAssembly bindings for web browsers and wallet integration | **PREVIEW** |
 | **`crates/satspath-swaps`** | Experimental Boltz v2 swap scaffolding (testnet/regtest only) | **EXPERIMENTAL** |
 | **`crates/satspath-pqc`** | Hybrid classical + post-quantum signature research module (ML-DSA-65) | **RESEARCH** |
+
+> **Extracted SDK repository:** `crates/satspath-sdk`, `crates/satspath-wasm`, `sdk/satspath-p2p`, `sdk/wallet-adapter`, `sdk/alias-claim`, `examples/wasm-vite`, and `docs/SDK_QUICKSTART.md` live in [`satspath/satspath-sdk`](https://github.com/satspath/satspath-sdk). Optional daemon P2P bridge support (`satspathd --p2p`) uses an explicitly configured trusted local checkout via `SATSPATH_SDK_ROOT`; see [`docs/satspathd_hyperswarm.md`](docs/satspathd_hyperswarm.md).
 
 ---
 
@@ -278,7 +278,7 @@ cargo clippy --workspace --all-targets --all-features -- -D warnings
 
 Run `npm ci` once from the repository root to install Husky's pre-commit hook.
 The hook checks workspace and `fuzz/` Rust formatting (`cargo fmt ... --check`)
-and runs daemon regressions plus the Node contract, SDK quickstart, and dashboard
+and runs daemon regressions plus the Node contract and dashboard
 test suites, matching CI without modifying staged files. Node.js 20+ and Rust
 with `rustfmt` are required.
 
@@ -334,6 +334,6 @@ SatsPath is developed as **free and open-source public infrastructure** for the 
 * **Resolvers & BIP-353 DNS Resolution:** [`docs/resolvers.md`](docs/resolvers.md) and [`docs/bip353_dns_resolution.md`](docs/bip353_dns_resolution.md)
 * **BOLT12, Ark & Payment Intent Handoffs:** [`docs/bolt12_handling.md`](docs/bolt12_handling.md), [`docs/ark_routes.md`](docs/ark_routes.md), and [`docs/payment_intent.md`](docs/payment_intent.md)
 * **Docker, Telemetry & Proxy Hardening:** [`docs/docker.md`](docs/docker.md), [`docs/telemetry.md`](docs/telemetry.md), and [`docs/security/REVERSE_PROXY_RATE_LIMITING.md`](docs/security/REVERSE_PROXY_RATE_LIMITING.md)
-* **SDK Quickstart:** [`docs/SDK_QUICKSTART.md`](docs/SDK_QUICKSTART.md)
+* **SDK Quickstart (external repo):** [`docs/SDK_QUICKSTART.md`](https://github.com/satspath/satspath-sdk/blob/main/docs/SDK_QUICKSTART.md)
 * **Daemon HTTP API Reference:** [`docs/API_REFERENCE.md`](docs/API_REFERENCE.md) and OpenAPI spec [`docs/openapi.yaml`](docs/openapi.yaml)
 * **Earlier v0.2 Planning / Current References:** [`docs/v02_roadmap.md`](docs/v02_roadmap.md)

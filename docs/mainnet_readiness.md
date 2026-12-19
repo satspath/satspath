@@ -30,7 +30,8 @@ The regtest script requires a running Docker daemon and `jq`.
 cargo test -p satspath-core --test dnssec_integration
 cargo run -p satspath-conformance -- test
 cargo test -p satspath-conformance --test wallet_delivery
-wasm-pack test --node crates/satspath-wasm --test integration
+# Browser WASM tests run in https://github.com/satspath/satspath-sdk:
+# wasm-pack test --node crates/satspath-wasm --test integration
 cargo run -p satspath-cli -- dns resolve signet-onchain@satspath.com --dot --json
 cargo test -p satspath-core -p satspath-handoff -p satspath-router readiness_
 cargo test -p satspath-router --test wallet_executor_integration
@@ -40,8 +41,9 @@ cargo +nightly fuzz run fuzz_dnssec_proof -- -max_total_time=60 -max_len=262144
 cargo +nightly fuzz run fuzz_wallet_payload -- -max_total_time=60
 ```
 
-The [WASM workflow](../.github/workflows/wasm.yml) builds the package and CLI
-before running the shared browser vectors. The [fuzz workflow](../.github/workflows/fuzz.yml)
+The [Core CI workflow](../.github/workflows/ci.yml) runs `rail-conformance` and
+`core-conformance`, while browser WASM package and smoke checks run in
+[`satspath-sdk`](https://github.com/satspath/satspath-sdk). The [fuzz workflow](../.github/workflows/fuzz.yml)
 runs 60-second PR jobs and longer scheduled jobs. Use
 [public test-network acceptance](public_rail_acceptance.md) for live handoffs.
 

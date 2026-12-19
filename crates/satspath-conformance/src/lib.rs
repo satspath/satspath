@@ -1,8 +1,6 @@
 //! Offline reference vectors and comparison of external SDK observations.
 //! These checks never sign payments or handle wallet credentials.
 
-#![doc = include_str!("../../../docs/SDK_QUICKSTART.md")]
-
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};

@@ -35,19 +35,19 @@ or experimental execution gate.
 
 2. **D2 — SDK examples, bridge/package paths, and #196 scope reconciliation (~2 hours / 0.5 engineering day).**
    - Add a concrete Native Rust `PaymentIntent` approval and dispatch example in
-     [`docs/SDK_QUICKSTART.md`](SDK_QUICKSTART.md) demonstrating
+     [`docs/SDK_QUICKSTART.md` (satspath-sdk)](https://github.com/satspath/satspath-sdk/blob/main/docs/SDK_QUICKSTART.md) demonstrating
      `quote_with_resolver` → `prepare_payment_intent` → payer confirmation →
      `PaymentIntent::approve` → `execute_quote_handoff` with
      `HostWalletSdkBridge`, `BdkOnchainBridge`, and `LdkLightningBridge`.
-   - Enforce in [`docs/tests/sdk-quickstart.test.mjs`](tests/sdk-quickstart.test.mjs)
+   - Enforce in [`docs/tests/sdk-quickstart.test.mjs` (satspath-sdk)](https://github.com/satspath/satspath-sdk/blob/main/docs/tests/sdk-quickstart.test.mjs)
      that documented Rust symbols match
      [`crates/satspath-router/src/wallet_executor.rs`](../crates/satspath-router/src/wallet_executor.rs)
      and never bypass `PaymentIntent` via legacy `pay_bolt11` or `send_onchain`.
    - Remove the nonexistent `packages/arkade-vtxo-verification/` directory entry
      from [`docs/architecture.md`](architecture.md), fix the positional
      `satspath import received-profile.json` invocation in
-     [`sdk/satspath-p2p/README.md`](../sdk/satspath-p2p/README.md), and align the
-     crate header in [`crates/satspath-wasm/src/lib.rs`](../crates/satspath-wasm/src/lib.rs)
+     [`sdk/satspath-p2p/README.md` (satspath-sdk)](https://github.com/satspath/satspath-sdk/blob/main/sdk/satspath-p2p/README.md), and align the
+     crate header in [`crates/satspath-wasm/src/lib.rs` (satspath-sdk)](https://github.com/satspath/satspath-sdk/blob/main/crates/satspath-wasm/src/lib.rs)
      with WASM's on-chain-only `build_qr_payload`.
    - Reconcile [#196](https://github.com/satspath/satspath/issues/196) without
      duplicating its remaining implementation scope (`docs/integrations/*`

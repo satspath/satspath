@@ -10,7 +10,7 @@ regtest-only path using Bitcoin Core RPC.
 1. [Documentation index and capability matrix](docs/README.md).
 2. [Architecture and actual workspace layout](docs/architecture.md).
 3. [CLI demonstration](examples/demo_flow.md).
-4. [Wallet SDK quickstart](docs/SDK_QUICKSTART.md) and
+4. [Wallet SDK quickstart (satspath-sdk)](https://github.com/satspath/satspath-sdk/blob/main/docs/SDK_QUICKSTART.md) and
    [PaymentIntent approval](docs/payment_intent.md).
 5. [Docker development setup](docs/docker.md).
 6. [Roadmap and tracked issues](ROADMAP.md).

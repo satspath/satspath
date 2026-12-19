@@ -1,9 +1,17 @@
 # Experimental daemon Hyperswarm bridge
 
-`satspathd --p2p` optionally manages the Node >=20 SDK from this source checkout.
-Run `npm ci` in `sdk/satspath-p2p` first. Without `--p2p`, no Node process or
-Hyperswarm discovery is started. Packaged binary distribution/relocatable script
-installation is not implemented; the fixed build-time source script must exist.
+`satspathd --p2p` optionally manages the Node >=20 `satspath-p2p` bridge from an
+explicitly configured, trusted local [`satspath-sdk`](https://github.com/satspath/satspath-sdk)
+checkout via `SATSPATH_SDK_ROOT` (absolute path containing
+`sdk/satspath-p2p/src/bridge.mjs`). Run `npm ci` in
+`$SATSPATH_SDK_ROOT/sdk/satspath-p2p` first. Without `--p2p`, no Node process or
+Hyperswarm discovery is started. There is no automatic downloading, sibling-repo
+probing, or fallback path: if `SATSPATH_SDK_ROOT` is unset, empty, relative,
+missing, not a directory, or if the bridge script escapes `SATSPATH_SDK_ROOT`,
+launching the bridge fails closed. The optional alias-claim daemon rehearsal
+test (`crates/satspathd/src/handlers/onboarding/tests.rs`) uses the same
+`SATSPATH_SDK_ROOT` validation for `sdk/alias-claim/daemon-rehearsal.mjs` when
+`SATSPATH_MANAGED_CLAIM_NODE` is set.
 
 ## Identity and authority
 
@@ -36,10 +44,12 @@ The sidecar has no daemon home path or auth token. Only typed public profile JSO
 is written to stdin. Unknown/private daemon configuration is never serialized.
 It uses the standalone SDK topic and GET_PROFILE protocol without format changes.
 
-The executable is Node from the operator's PATH; the script path is fixed to the
-trusted checkout. There is no shell interpolation. Environment inheritance is
-cleared except OS runtime/PATH/temp variables. This is a secret-minimizing process
-boundary, **not an OS sandbox**: Node still runs with the user's filesystem rights.
+The executable is Node from the operator's PATH; the script path is canonicalized
+inside the explicitly configured `SATSPATH_SDK_ROOT` checkout and verified not
+to escape it. There is no shell interpolation. Environment inheritance is cleared
+except OS runtime/PATH/temp variables (`SATSPATH_SDK_ROOT` itself is not
+forwarded to Node). This is a secret-minimizing process boundary, **not an OS
+sandbox**: Node still runs with the user's filesystem rights.
 The daemon must run trusted SDK dependencies/code. Transport Noise keys are not
 SatsPath identity keys. Peer input never selects paths, executables or modules.
 
@@ -118,7 +128,9 @@ availability is shown separately in Node Control.
 
 ## Manual Rodrigo / Marcelo test
 
-1. Both: `cd sdk/satspath-p2p && npm ci`; build Rust binaries from the repository.
+1. Both: in a trusted `satspath-sdk` checkout, run `cd sdk/satspath-p2p && npm ci`;
+   export `SATSPATH_SDK_ROOT=/absolute/path/to/satspath-sdk`; build Rust binaries
+   from this repository.
 2. Rodrigo: run `satspathd --p2p --no-open` with his existing home and active signed
    public profile. Open the control center: announcement count should reach one.
 3. Marcelo: run his own daemon on another network. Read its local admin token

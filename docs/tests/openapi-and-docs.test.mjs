@@ -439,7 +439,6 @@ test('obsolete docs are removed and all markdown relative links resolve', () => 
     path.join(repoRoot, 'ROADMAP.md'),
     path.join(repoRoot, 'walktrough.md'),
     path.join(repoRoot, 'security_tests.md'),
-    path.join(repoRoot, 'sdk/satspath-p2p/README.md'),
     path.join(repoRoot, 'crates/satspath-conformance/README.md'),
     ...walkMarkdownFiles(path.join(repoRoot, 'deploy')),
     ...walkMarkdownFiles(path.join(repoRoot, 'examples')),
@@ -486,7 +485,7 @@ test('CLI setup examples configure the state variable read by the native impleme
   }
 });
 
-test('docs/README.md publishes 4-surface x 5-stage lifecycle capability matrix and reconciles #196', () => {
+test('docs/README.md publishes core-surface x 5-stage lifecycle capability matrix and reconciles #196', () => {
   const docsIndex = fs.readFileSync(path.join(repoRoot, 'docs/README.md'), 'utf8');
   const lifecycleSection = docsIndex.match(
     /^## Lifecycle capability matrix by interface\r?\n([\s\S]*?)(?=^## )/m,
@@ -501,7 +500,6 @@ test('docs/README.md publishes 4-surface x 5-stage lifecycle capability matrix a
   for (const surface of [
     '**CLI** (`satspath-cli`)',
     '**Daemon HTTP** (`satspathd`)',
-    '**Browser WASM** (`satspath-wasm`)',
     '**Dashboard UI** (`satspathd/src/index.html`)',
   ]) {
     const row = lifecycleSection[1]
@@ -517,6 +515,7 @@ test('docs/README.md publishes 4-surface x 5-stage lifecycle capability matrix a
       assert.ok(cell.length > 0, `Empty capability cell in row ${surface}`);
     }
   }
+  assert.match(lifecycleSection[1], /https:\/\/github\.com\/satspath\/satspath-sdk/);
 
   const reconciledSection = docsIndex.match(
     /^## Reconciled implementation issues\r?\n([\s\S]*?)(?=^## )/m,
@@ -584,7 +583,7 @@ test('docs/README.md ignored-test inventory matches workspace #[ignore] tests 1-
   }
 });
 
-test('architecture workspace tree paths exist on disk and P2P CLI import example matches clap syntax', () => {
+test('architecture workspace tree paths exist on disk and CLI import syntax matches clap', () => {
   const architecture = fs.readFileSync(path.join(repoRoot, 'docs/architecture.md'), 'utf8');
   const treePaths = parseArchitectureTreePaths(architecture);
   assert.ok(treePaths.length >= 15, 'Expected crate and workspace entries in docs/architecture.md tree');
@@ -597,7 +596,4 @@ test('architecture workspace tree paths exist on disk and P2P CLI import example
 
   const cliMain = fs.readFileSync(path.join(repoRoot, 'crates/satspath-cli/src/main.rs'), 'utf8');
   assert.match(cliMain, /Import\s*\{\s*(?:\/\/\/[^\n]*\r?\n\s*)?file:\s*Option<String>,/);
-  const p2pReadme = fs.readFileSync(path.join(repoRoot, 'sdk/satspath-p2p/README.md'), 'utf8');
-  assert.match(p2pReadme, /^satspath import received-profile\.json$/m);
-  assert.doesNotMatch(p2pReadme, /satspath import --file\b/);
 });

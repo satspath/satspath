@@ -3,7 +3,7 @@
 # Convenience targets for Docker build, run, and development workflows.
 # ─────────────────────────────────────────────────────────────────────────────
 
-.PHONY: help build build-cli build-wasm build-wasm-wallet wallet-dev test run shell up down logs clean scan init smoke
+.PHONY: help build build-cli wallet-dev test run shell up down logs clean scan init smoke
 
 # ── Default ──────────────────────────────────────────────────────────────────
 help: ## Show this help message
@@ -12,23 +12,6 @@ help: ## Show this help message
 
 # ── Build ─────────────────────────────────────────────────────────────────────
 build: build-cli ## Build the SatsPath CLI Docker image
-
-build-wasm: ## Build WASM module for sdk/satspath-p2p (requires wasm-bindgen-cli)
-	if [ -f "$(HOME)/.cargo/env" ]; then . "$(HOME)/.cargo/env"; fi && \
-	  cargo build -p satspath-wasm --target wasm32-unknown-unknown --release && \
-	  wasm-bindgen target/wasm32-unknown-unknown/release/satspath_wasm.wasm \
-	    --out-dir sdk/satspath-p2p/pkg --target nodejs && \
-	  echo '{"type":"commonjs"}' > sdk/satspath-p2p/pkg/package.json
-	@echo "WASM built → sdk/satspath-p2p/pkg/"
-
-build-wasm-wallet: ## Build WASM module and copy into wallet/public/ (requires wasm-pack)
-	if [ -f "$(HOME)/.cargo/env" ]; then . "$(HOME)/.cargo/env"; fi && \
-	  wasm-pack build crates/satspath-wasm \
-	    --target web \
-	    --release \
-	    --out-dir ../../wallet/public/satspath-wasm-pkg && \
-	  cp wallet/public/satspath-wasm-pkg/satspath_wasm_bg.wasm wallet/public/satspath_wasm_bg.wasm
-	@echo "WASM → wallet/public/satspath_wasm_bg.wasm"
 
 wallet-dev: ## Start the Arkade Money wallet dev server
 	cd wallet && npm run dev

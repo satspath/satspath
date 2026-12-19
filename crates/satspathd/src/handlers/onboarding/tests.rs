@@ -1740,8 +1740,12 @@ async fn chello_alias_only_claim_uses_real_daemon_with_local_https() {
     );
     let mut daemon = Daemon::start(domain.client.clone());
     if let Some(node) = sdk_node {
-        let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../sdk/alias-claim/daemon-rehearsal.mjs");
+        let sdk_root = std::env::var_os("SATSPATH_SDK_ROOT").map(std::path::PathBuf::from);
+        let script = crate::p2p::resolve_sdk_script(
+            sdk_root.as_deref(),
+            "sdk/alias-claim/daemon-rehearsal.mjs",
+        )
+        .expect("SATSPATH_MANAGED_CLAIM_NODE requires SATSPATH_SDK_ROOT pointing to a trusted satspath-sdk checkout");
         let daemon_url = daemon.base.clone();
         let output = tokio::task::spawn_blocking(move || {
             std::process::Command::new(node)

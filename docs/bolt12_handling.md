@@ -39,7 +39,7 @@ integration are complete. An offer is not an amount-bound invoice. See
 
 The native HTTP helper reads `SATSPATH_BOLT12_PROXY`. It uses the same
 `GET /invoice?offer=<offer>&amount_msats=<millisatoshis>` contract as the optional
-[WASM helper](../crates/satspath-wasm/src/bolt12.rs). The
+[WASM helper (satspath-sdk)](https://github.com/satspath/satspath-sdk/blob/main/crates/satspath-wasm/src/bolt12.rs). The
 [worker](../proxy-workers/bolt12/src/index.ts) returns `{"invoice":"lni1..."}` on
 success, HTTP 400 for invalid inputs, and HTTP 503 when the backend is missing or
 misconfigured. Backend failures return HTTP 502 and timeouts return HTTP 504.
@@ -91,7 +91,7 @@ Set `SATSPATH_BOLT12_PROXY` to the gateway base URL. The CLI verifies DNSSEC,
 the offer, the exact invoice amount and chain, and the commitment to the
 offered terms. Its JSON output contains the invoice and the earliest expiry of
 the DNS proof, offer, and invoice. The SDK exposes the same flow through
-`satspath_sdk::bolt12_dns_handoff`.
+`satspath_router::bolt12_dns_handoff` (re-exported as `satspath_sdk::bolt12_dns_handoff` in [`satspath-sdk`](https://github.com/satspath/satspath-sdk)).
 
 The regression fixture records an invoice requested between two Core
 Lightning peers on regtest. The tests cover a different offer from the same

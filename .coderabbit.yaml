@@ -173,24 +173,12 @@ reviews:
         2. Ensure strict witness script verification for HTLCs (Taproot/SegWit).
         3. Check for race conditions between refund timelocks and claim timeouts.
         4. AES-256-GCM encrypted state storage and safe key handling.
-    - path: "crates/satspath-wasm/**"
-      instructions: |
-        Audit WebAssembly bindings:
-        1. Memory safety, pointer validation, and boundary serialization across JS/WASM.
-        2. Ensure panic-free operation and graceful error propagation.
-        3. Never expose raw spending keys or sensitive internal state to the host JS environment.
     - path: "crates/satspath-pqc/**"
       instructions: |
         Audit post-quantum cryptography research module:
         1. Hybrid classical + ML-DSA-65 signature schemes.
         2. Constant-time operations and cryptographic boundary isolation.
         3. Ensure research primitives are never used in production safety-critical claims.
-    - path: "sdk/satspath-p2p/**"
-      instructions: |
-        Audit Hyperswarm P2P profile transport:
-        1. DHT topic isolation and peer discovery validation.
-        2. Message size limits and rate limiting to prevent peer flooding or DoS.
-        3. Cryptographic signature verification of resolved profiles before acceptance.
     - path: "Dockerfile*"
       instructions: |
         Audit container builds:

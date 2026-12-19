@@ -14,7 +14,6 @@ crates/satspath-cli       command-line reference client
 crates/satspathd          local / authoritative daemon and HTTP API
 crates/satspath-witness   witness/cosigning library; src/bin/satspath-gossip.rs monitor
 crates/satspath-conformance incremental conformance runner and vectors
-crates/satspath-wasm      WebAssembly bindings for browser / wallet integrations
 crates/satspath-swaps     experimental testnet/regtest swap scaffolding (Boltz v2)
 crates/satspath-pqc       experimental post-quantum hybrid signature research module (ML-DSA-65)
 docs/                     protocol, security, and operational documentation
@@ -209,7 +208,7 @@ Known v1/v2 implementation gaps:
 - **Silent Payments Host Wallet ECDH:** SatsPath validates BIP-352 public keys, input eligibility, and expected outputs against public projections of all 28 official vector groups, while private-key ECDH shared-secret derivation and transaction construction remain in the host wallet.
 - **Mainnet Payment Execution:** Mainnet payment execution and transaction signing are deliberately unsupported (delegated to host wallets).
 - **Witness Integration:** The cosigning library exists, but daemon v2 envelopes have empty witness signatures and no envelope consistency proof; v2 health reports quorum not satisfied. See [server status](s2s/server-v2.md).
-- **Browser SDK:** WASM is a separate preview with unresolved local insertion, Nostr, serialization and DNSSEC parity work; see [SDK quickstart](SDK_QUICKSTART.md).
+- **Browser SDK:** WASM lives in [`satspath-sdk`](https://github.com/satspath/satspath-sdk) as a separate preview with unresolved local insertion, Nostr, serialization and DNSSEC parity work; see its [SDK quickstart](https://github.com/satspath/satspath-sdk/blob/main/docs/SDK_QUICKSTART.md).
 - **Operational Tooling:** `server init/check` do not perform the operations their output describes; deployment, packaging and recovery work is tracked in [ROADMAP.md](../ROADMAP.md).
 
 ## Conformance Checklist

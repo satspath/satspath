@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   javascript:
-    name: Test P2P SDK and dashboard
+    name: Test BOLT12 proxy, docs, and dashboard
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -21,22 +21,12 @@ jobs:
         with:
           node-version: '20'
           cache: npm
-          cache-dependency-path: |
-            sdk/satspath-p2p/package-lock.json
-            proxy-workers/bolt12/package-lock.json
-      - run: npm ci --prefix sdk/satspath-p2p
-      - run: npm test --prefix sdk/satspath-p2p
+          cache-dependency-path: proxy-workers/bolt12/package-lock.json
       - run: node --test crates/satspathd/tests/*.test.mjs
       - run: node --test docs/tests/*.test.mjs
-      - run: node --test sdk/wallet-adapter/*.test.mjs
-      - run: node --test sdk/alias-claim/*.test.js
       - run: npm ci --prefix proxy-workers/bolt12
       - run: npm run typecheck --prefix proxy-workers/bolt12
       - run: npm test --prefix proxy-workers/bolt12
-      - uses: actions/setup-node@1e60f620b9541d16bece96c5465dc8ee9832be0b
-        with:
-          node-version: '22'
-      - run: node --test sdk/alias-claim/sqlite.test.mjs
 
   test:
     name: Test workspace
@@ -127,3 +117,81 @@ jobs:
           SATSPATH_BITCOIN_RPC_USER: satspath
           SATSPATH_BITCOIN_RPC_PASSWORD: satspath-regtest-only
         run: cargo test -p satspath-core --test regtest_anchor --all-features -- --ignored --test-threads=1
+
+  rail-conformance:
+    name: ${{ matrix.rail }} handoff and receiver validation
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rail: Ark
+            router_args: ark
+            daemon_test: acceptance_ark_receive_uses_bip321_ark_param
+          - rail: Silent Payments
+            router_args: --test bip352_vectors --test silent_payments_integration
+            daemon_test: acceptance_silent_payment_receive_method
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # stable
+        with:
+          toolchain: stable
+      - name: Run rail conformance tests
+        env:
+          ROUTER_ARGS: ${{ matrix.router_args }}
+          DAEMON_TEST: ${{ matrix.daemon_test }}
+        run: |
+          read -r -a router_args <<<"$ROUTER_ARGS"
+          cargo test -p satspath-router "${router_args[@]}"
+          cargo test -p satspathd --test e2e_daemon_flow "$DAEMON_TEST"
+
+  core-conformance:
+    name: Core protocol and DNSSEC conformance
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # stable
+        with:
+          toolchain: stable
+      - run: cargo test -p satspath-conformance
+      - run: cargo test -p satspath-core --test dnssec_integration shared_bip353_proof
+
+  core-package:
+    name: Pack core crates and verify clean consumer and checksums
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # stable
+        with:
+          toolchain: stable
+      - run: cargo generate-lockfile
+      - run: bash bin/build-core-crates "$RUNNER_TEMP/satspath-core"
+      - name: Verify provenance, checksums, and clean VCS metadata
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/satspath-core"
+          version=$(jq -er '.version' provenance.json)
+          jq -e --arg version "$version" --arg sha "$GITHUB_SHA" \
+            '.version == $version and .source_sha == $sha and .ecosystem == "cargo"' provenance.json >/dev/null
+          sha256sum --check --strict SHA256SUMS
+          sha256sum -- *.crate | diff - SHA256SUMS
+          for archive in satspath-{handoff,pqc,core,router,swaps,cli}-"$version".crate; do
+            tar -xOzf "$archive" "${archive%.crate}/.cargo_vcs_info.json" |
+              jq -e --arg sha "$GITHUB_SHA" '.git.sha1 == $sha and .git.dirty != true' >/dev/null
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: core-crates-rehearsal
+          path: ${{ runner.temp }}/satspath-core
