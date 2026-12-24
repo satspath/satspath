@@ -8,7 +8,26 @@ Alias de Bitcoin en tu propio dominio, como `jorge@cheritocafe.com`, en tu propi
 - **On-chain** con tu dirección Bitcoin, y **BOLT12** si tu wallet da ofertas.
 - **Sin custodia.** Los pagos van directo a tu wallet. Aquí no hay fondos ni claves para gastarlos.
 
-## Instalar
+## Empezar en tu computadora
+
+Con Node 24 o posterior, sin configurar nada:
+
+```bash
+git clone https://github.com/satspath/satspath.git
+cd satspath/instance
+npm ci
+npm start
+```
+
+Abre `http://localhost:8353` en esa misma computadora, elige tu alias y crea tu passkey. Tu alias será `jorge@localhost`, porque la
+instancia vive en tu computadora.
+
+- **En tu red local** funciona la página de pago: ábrela desde un teléfono en el mismo Wi-Fi y paga con
+  cualquier wallet. Si Windows pregunta, permite el acceso en redes privadas.
+- **El panel** solo se abre en esa computadora, porque las passkeys necesitan `localhost` o HTTPS.
+- **Escribir `jorge@localhost` en otra wallet no funciona.** Para eso hay que publicarla.
+
+## Publicarla en tu dominio
 
 Necesitas un servidor con Docker, los puertos 80 y 443 abiertos y un dominio que apunte a él.
 
@@ -23,17 +42,19 @@ docker compose logs satspath
 El último comando muestra un enlace. Ábrelo, elige tu alias y crea tu passkey. Quien abra ese enlace
 primero controla la instancia, así que no lo compartas.
 
-### Probar en tu computadora
+### Si ya la usabas en local
 
-Con Node 24 o posterior:
+Copia tu carpeta `data` al servidor antes de arrancar. Con Docker, después de `docker compose up --no-start`:
 
 ```bash
-npm ci
-DOMAIN=cheritocafe.com PUBLIC_URL=http://localhost:8353 npm start
+docker compose cp ./data/. satspath:/data
+docker compose run --rm --user root --cap-add CHOWN --entrypoint chown satspath -R node:node /data
+docker compose up -d
 ```
 
-En PowerShell, crea el archivo `.env` con esas dos líneas y ejecuta `npm start`. En local puedes usar el
-panel, pero otras wallets no podrán pagarte: necesitan llegar a tu dominio desde internet.
+`jorge@localhost` pasa a ser `jorge@cheritocafe.com`, con los mismos destinos. Las passkeys pertenecen a la
+dirección donde se crearon, así que la consola te da un enlace para crear una nueva. Vuelve a compartir los
+alias que usen otras personas.
 
 ## Conectar
 
@@ -62,7 +83,7 @@ location /.well-known/lnurlp/ {
 
 Sin acceso a tu servidor web, usa el subdominio también para los alias: `DOMAIN=pay.cheritocafe.com`.
 
-`PUBLIC_URL` no debe cambiar después: las passkeys pertenecen a esa dirección.
+Si cambias `PUBLIC_URL` después, la consola te dará un enlace para crear una passkey nueva.
 
 ## Qué wallet usa qué
 

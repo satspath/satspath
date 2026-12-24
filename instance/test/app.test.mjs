@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
+import { get } from 'node:http'
 import { test } from 'node:test'
+import { createApp } from '../src/app.mjs'
 import { ADDRESS, OFFER, startApp } from './helpers.mjs'
 
 const KEY = 'invoice-key-invoice'
@@ -150,6 +152,7 @@ test('the first link claims the instance, later ones only recover it', async (t)
   assert.equal((await call('/api/claim/start', { body: { token: 'x', name: 'jorge' } })).status, 404)
   const { body } = await call('/api/claim/start', { body: { token, name: 'jorge' } })
   assert.equal(body.options.authenticatorSelection.userVerification, 'required')
+  assert.deepEqual(body.options.pubKeyCredParams.map(({ alg }) => alg), [-7, -257])
   assert.equal((await call('/api/claim/finish', { body: { flow: body.flow, response: {} } })).body.error, 'passkey_failed')
   assert.equal((await call('/api/claim/finish', { body: { flow: body.flow, response: {} } })).body.error, 'expired_challenge')
   user('jorge@cheritocafe.com', 'admin')
@@ -181,4 +184,56 @@ test('one visitor cannot flood the server', async (t) => {
   for (let i = 0; i < 60; i++) await from('1.1.1.1')
   assert.equal((await from('1.1.1.1')).body.status, 'ERROR')
   assert.equal((await from('2.2.2.2')).body.tag, 'payRequest')
+})
+
+test('a local instance uses localhost, publishes nothing and is payable from the network', async (t) => {
+  const context = await startApp(t, { publicUrl: 'http://localhost:8353', domain: 'localhost', local: true, lan: async () => '192.168.1.5' })
+  const { session } = context.user('jorge@localhost', 'admin')
+  const as = (path, body) => context.call(path, { body, session })
+  await as('/api/lnbits', { url: 'http://localhost:5000', key: KEY })
+  await as('/api/aliases', { name: 'jorge' })
+  const saved = (await as('/api/aliases/jorge', destinations({ onchain: ADDRESS, offer: OFFER }))).body
+  assert.equal(saved.address, 'jorge@localhost')
+  assert.equal(saved.dns.state, 'none')
+  assert.deepEqual(records(context.publisher), [])
+  assert.equal((await as('/api/aliases')).body.aliases[0].payUrl, 'http://192.168.1.5:8353/pay/jorge')
+  assert.equal((await as('/api/aliases/jorge/check', {})).body.web, 'local')
+  assert.equal((await context.call('/api/pay/jorge')).body.lightning.qr, undefined)
+  const pay = await context.call('/api/pay/jorge/request', { body: { sats: 2100 }, origin: 'http://192.168.1.5:8353' })
+  assert.match(pay.body.uri, /&lightning=lnbc/)
+  // The panel itself still only obeys its own address.
+  assert.equal((await context.call('/api/aliases', { body: { name: 'x' }, session, origin: 'http://192.168.1.5:8353' })).status, 403)
+})
+
+test('publishing a local instance keeps the aliases and asks for a new passkey', async (t) => {
+  const local = await startApp(t, { publicUrl: 'http://localhost:8353', domain: 'localhost', local: true })
+  const { id } = local.user('jorge@localhost', 'admin')
+  local.store.addAlias('jorge', id, { kind: 'none' }, 1)
+  assert.equal(local.app.needsSetup(), false)
+  const moved = createApp({ store: local.store, publicUrl: 'https://cheritocafe.com', domain: 'cheritocafe.com' })
+  assert.equal(moved.needsSetup(), true)
+})
+
+test('a new local instance is claimed by opening it on its own computer', async (t) => {
+  const { app, auth, user } = await startApp(t, { publicUrl: 'http://localhost:8353', domain: 'localhost', local: true })
+  const me = (host) =>
+    new Promise((resolve, reject) =>
+      get({ port: app.server.address().port, path: '/api/me', headers: { host } }, async (res) => {
+        let text = ''
+        for await (const part of res) text += part
+        resolve(JSON.parse(text).claim)
+      }).on('error', reject),
+    )
+  const token = await me('localhost:8353')
+  assert.equal(auth.link(token).alias, null)
+  assert.equal(await me('localhost:8353'), token)
+  assert.equal(await me('evil.com'), null)
+  assert.equal(await me('192.168.1.5:8353'), null)
+  // A restart prints another link and leaves this one working.
+  const printed = app.setupLink().split('#claim=')[1]
+  auth.link(token)
+  auth.useLink(printed)
+  assert.throws(() => auth.link(token))
+  user('jorge@localhost', 'admin')
+  assert.equal(await me('localhost:8353'), null)
 })

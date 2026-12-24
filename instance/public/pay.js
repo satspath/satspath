@@ -60,7 +60,7 @@ function home(info) {
       },
       el('label', {}, 'Monto en sats', el('input', { name: 'sats', type: 'number', min: 1, step: 1, required: true, inputMode: 'numeric' })),
       error, el('p', {}, button))),
-    ...(info.lightning ? [el('details', { class: 'card' }, el('summary', {}, 'Lightning, sin monto'),
+    ...(info.lightning?.qr ? [el('details', { class: 'card' }, el('summary', {}, 'Lightning, sin monto'),
       ...code(info.lightning.qr, info.lightning.uri, info.address, 'Código QR de Lightning'))] : []),
     ...(info.onchain ? [el('details', { class: 'card' }, el('summary', {}, 'Bitcoin on-chain, sin monto'),
       ...code(info.onchain.qr, info.onchain.uri, info.onchain.address, 'Código QR de la dirección Bitcoin'), el('code', {}, info.onchain.address))] : []),

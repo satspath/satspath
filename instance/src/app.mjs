@@ -21,6 +21,7 @@ import {
   storePayment,
 } from './lightning.mjs'
 import { OfferError, readOffer } from './offer.mjs'
+import { lanAddress } from './lan.mjs'
 import { pinnedFetch } from './pinned-fetch.mjs'
 
 const NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
@@ -51,12 +52,14 @@ const SECURITY = {
 
 /**
  * @param {{ store: any, publicUrl: string, domain: string, trustProxy?: boolean, fetchImpl?: typeof fetch,
- *   publicFetch?: typeof pinnedFetch, publisher?: any, verifyDns?: (alias: string) => Promise<any>, now?: () => number }} options
+ *   local?: boolean, lan?: () => Promise<string | null>, publicFetch?: typeof pinnedFetch, publisher?: any, verifyDns?: (alias: string) => Promise<any>, now?: () => number }} options
  */
 export function createApp({
   store,
   publicUrl,
   domain,
+  local = false,
+  lan = lanAddress,
   trustProxy = false,
   fetchImpl = fetch,
   publicFetch = pinnedFetch,
@@ -68,13 +71,40 @@ export function createApp({
   const auth = createAuth({ store, origin: site.origin, rpId: site.hostname, now })
   const lnbits = createLnbits(fetchImpl)
   const addresses = createAddresses(publicFetch)
-  const dns = createDns({ store, domain, publisher, now })
+  const dns = createDns({ store, domain, local, publisher, now })
   const limit = rateLimiter(now)
   const full = (name) => `${name}@${domain}`
   const lnurlpUrl = (name) => `${site.origin}/.well-known/lnurlp/${name}`
   const audit = (user, action, alias, detail) => store.audit(user?.id ?? null, action, alias, detail, now())
 
+  /** Where payers open the payment page. Other devices cannot reach `localhost`. */
+  let payOrigin = site.origin
+  const findPayOrigin = async () => {
+    const address = local && (await lan())
+    payOrigin = address ? `http://${address}:${site.port || 80}` : site.origin
+  }
+
+  // Passkeys belong to the host they were made on. After moving, the admin needs a new one.
+  if (store.setting('host') === undefined) store.setSetting('host', site.hostname)
+  const moved = () => store.setting('host') !== site.hostname
+
   const adminExists = () => Boolean(store.get("SELECT 1 FROM users WHERE role = 'admin'"))
+
+  /**
+   * A new local instance is claimed by opening it on its own computer, without a link. The socket must
+   * be this computer's, and the Host must be ours so that another site cannot read the answer.
+   */
+  let ownToken
+  const claimHere = (req) => {
+    const here = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
+    if (!local || trustProxy || !here || req.headers.host !== site.host || adminExists()) return null
+    try {
+      auth.link(ownToken)
+    } catch {
+      ownToken = auth.createLink(null, 1)
+    }
+    return ownToken
+  }
 
   // -------------------------------------------------------------------------
   // Aliases
@@ -102,7 +132,7 @@ export function createApp({
       owner: owner.name,
       shared: owner.role === 'member',
       invited: Boolean(store.get('SELECT 1 FROM links WHERE alias = ? AND expires > ?', alias.name, now())),
-      payUrl: `${site.origin}/pay/${alias.name}`,
+      payUrl: `${payOrigin}/pay/${alias.name}`,
     }
   }
 
@@ -216,6 +246,7 @@ export function createApp({
       }
     }
     const web = async () => {
+      if (local) return 'local'
       if (alias.lightning.kind === 'none' || !alias.enabled) return 'off'
       try {
         const response = await publicFetch(`https://${domain}/.well-known/lnurlp/${alias.name}`, {
@@ -229,6 +260,7 @@ export function createApp({
       }
     }
     const record = async () => {
+      if (local) return 'off'
       const value = desiredValue(alias)
       if (!verifyDns) return 'dns_unchecked'
       const seen = await verifyDns(full(alias.name)).catch(() => ({ ok: false, code: 'unavailable' }))
@@ -270,14 +302,14 @@ export function createApp({
 
   const payInfo = async (alias) => {
     const lightning = await lnurlPay(alias).catch(() => null)
-    const lnurl = lightning && bech32.encode('lnurl', bech32.toWords(Buffer.from(lnurlpUrl(alias.name))), 2000)
+    // Wallets refuse LNURL without https, so a local instance only offers codes with an amount.
+    const lnurl = lightning && !local && bech32.encode('lnurl', bech32.toWords(Buffer.from(lnurlpUrl(alias.name))), 2000)
     return {
       address: full(alias.name),
       lightning: lightning && {
         min: Math.ceil(lightning.minSendable / 1000),
         max: Math.floor(lightning.maxSendable / 1000),
-        uri: `lightning:${lnurl.toUpperCase()}`,
-        qr: await qr(`lightning:${lnurl.toUpperCase()}`),
+        ...(lnurl && { uri: `lightning:${lnurl.toUpperCase()}`, qr: await qr(`lightning:${lnurl.toUpperCase()}`) }),
       },
       onchain: alias.onchain && {
         address: alias.onchain,
@@ -321,8 +353,11 @@ export function createApp({
   const ADMIN = 'admin'
   /** `fresh` asks for the passkey again if it was last used more than five minutes ago. */
   const api = {
-    'GET /api/me': [PUBLIC, false, ({ user }) => ({
+    'GET /api/me': [PUBLIC, false, ({ user, req }) => ({
       domain,
+      claim: claimHere(req),
+      local,
+      panel: site.origin,
       ready: adminExists(),
       user: user && { name: user.name, role: user.role },
       ...(user && { lnbits: Boolean(store.setting('lnbits')), dns: dns.connected() }),
@@ -358,6 +393,7 @@ export function createApp({
         userId = admin.id
         store.run('DELETE FROM credentials WHERE user_id = ?', userId)
         store.run('DELETE FROM sessions WHERE user_id = ?', userId)
+        store.setSetting('host', site.hostname)
       } else {
         const name = newName(flow.label.split('@')[0])
         userId = auth.addUser(flow.label, 'admin')
@@ -390,9 +426,10 @@ export function createApp({
       return {}
     }],
 
-    'GET /api/aliases': [USER, false, ({ user }) => ({
-      aliases: store.aliases(user.role === 'admin' ? undefined : user.id).map(view),
-    })],
+    'GET /api/aliases': [USER, false, async ({ user }) => {
+      await findPayOrigin()
+      return { aliases: store.aliases(user.role === 'admin' ? undefined : user.id).map(view) }
+    }],
     'POST /api/aliases': [ADMIN, false, ({ user, body }) => {
       const name = newName(body.name)
       store.addAlias(name, user.id, { kind: store.setting('lnbits') ? 'store' : 'none' }, now())
@@ -516,7 +553,7 @@ export function createApp({
     }
     const body = req.method === 'POST' ? await readBody(req) : {}
     const [, name] = route.pattern.exec(path)
-    send(res, 200, (await run({ user: session, session, body, name, signIn })) ?? {}, headers)
+    send(res, 200, (await run({ user: session, session, body, name, signIn, req })) ?? {}, headers)
   }
 
   async function handleLnurl(res, path, url, ip) {
@@ -548,7 +585,6 @@ export function createApp({
     const alias = payable(name)
     if (!action && req.method === 'GET') return send(res, 200, await payInfo(alias))
     if (action === 'request' && !hash && req.method === 'POST') {
-      if (req.headers.origin !== site.origin) fail('origin', 403)
       return send(res, 200, await payRequest(alias, (await readBody(req)).sats))
     }
     if (action === 'status' && hash && req.method === 'GET') {
@@ -585,7 +621,7 @@ export function createApp({
   return {
     server: createServer({ requestTimeout: 30_000, headersTimeout: 10_000 }, (req, res) => void handle(req, res)),
     dns,
-    needsSetup: () => !adminExists(),
+    needsSetup: () => !adminExists() || moved(),
     setupLink: () => `${site.origin}/#claim=${auth.createLink(null, 1)}`,
   }
 }

@@ -23,7 +23,7 @@ async function change(path, body = {}) {
 }
 
 const explain = (error) =>
-  error.name === 'NotAllowedError' || error.name === 'AbortError' ? 'No se completó la passkey.' : message(error.code)
+  error.name === 'NotAllowedError' || error.name === 'AbortError' ? 'El navegador no completó la passkey. Inténtalo otra vez y confirma el aviso de tu dispositivo. Si no aparece, abre este enlace en Chrome o Edge.' : message(error.code)
 
 /** A form that disables its button while it works and says what went wrong. */
 function form(fields, label, submit, extra = []) {
@@ -121,6 +121,7 @@ function loginScreen() {
 const CHECKS = {
   ok: ['good', 'Funciona'],
   off: ['muted', 'Sin usar'],
+  local: ['muted', 'Solo en tu red. Publica la instancia para recibir desde internet.'],
   web_other: ['bad', 'Tu dominio responde, pero no desde esta instancia.'],
   web_unreachable: ['bad', 'Tu dominio no responde desde internet en /.well-known/lnurlp/.'],
   dns_missing: ['bad', 'El registro aún no aparece. Puede tardar unos minutos.'],
@@ -172,7 +173,7 @@ function editForm(alias) {
     el('label', { class: 'check' }, publish, 'Publicarla igualmente'))
   const refresh = () => {
     address.hidden = kind.value !== 'address'
-    phoenix.hidden = !(onchain.value.trim() && !offer.value.trim() && kind.value !== 'none')
+    phoenix.hidden = me.local || !(onchain.value.trim() && !offer.value.trim() && kind.value !== 'none')
   }
   for (const input of [kind, onchain, offer]) input.addEventListener('input', refresh)
   refresh()
@@ -229,6 +230,7 @@ function aliasCard(alias) {
         const { url } = await change(`/api/aliases/${alias.name}/share`)
         share.replaceChildren(
           el('p', {}, `Envía este enlace a una sola persona. Quien lo abra controlará ${alias.address}. Vale 7 días y se usa una vez.`),
+          me.local && el('p', { class: 'bad' }, 'Mientras la instancia sea local, el enlace solo abre en esta computadora.'),
           el('code', {}, url), copyButton(url, 'Copiar enlace'))
       }),
       admin && (alias.shared || alias.invited) && action(alias.shared ? 'Recuperar alias' : 'Anular invitación', async () => {
@@ -284,6 +286,9 @@ async function panel() {
       await request('/api/logout', {})
       await start()
     })),
+    admin && me.local && el('section', {},
+      el('h2', {}, 'Tu instancia es local'),
+      el('p', {}, 'Cualquiera en tu misma red puede abrir tu página de pago y pagarte. Para que el alias funcione en cualquier wallet, publícala en tu dominio: tus alias se conservan.')),
     admin && lnbitsCard(),
     ...aliases.map(aliasCard),
     admin && el('details', { class: 'card' }, el('summary', {}, 'Nuevo alias'),
@@ -291,7 +296,7 @@ async function panel() {
         await request('/api/aliases', { name: data.get('name') })
         await panel()
       })),
-    admin && dnsCard(),
+    admin && !me.local && dnsCard(),
     el('details', { class: 'card' }, el('summary', {}, 'Passkeys'),
       el('p', { class: 'small muted' }, admin
         ? 'Añade otra en un segundo dispositivo. Si pierdes todas, solo podrás recuperar el acceso desde el servidor.'
@@ -307,7 +312,10 @@ async function panel() {
 
 async function start() {
   me = await request('/api/me')
-  const token = new URLSearchParams(location.hash.slice(1)).get('claim')
+  // Passkeys do not work when the panel is opened by IP address.
+  if (location.origin !== me.panel)
+    return show(el('h1', {}, 'SatsPath'), el('p', {}, `El panel solo se abre en ${me.panel}, desde la computadora donde está instalado.`))
+  const token = me.claim ?? new URLSearchParams(location.hash.slice(1)).get('claim')
   if (token) return claimScreen(token)
   return me.user ? panel() : loginScreen()
 }

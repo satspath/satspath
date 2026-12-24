@@ -14,6 +14,8 @@ const SESSION_MS = 12 * 60 * MINUTE
 /** Changing where money goes needs a passkey check this recent. */
 export const FRESH_MS = 5 * MINUTE
 const MAX_FLOWS = 1000
+/** ES256 and RS256. Every platform has one of them; the library also offers newer ones that some reject. */
+const ALGORITHMS = [-7, -257]
 
 const token = () => randomBytes(32).toString('base64url')
 const hash = (value) => createHash('sha256').update(String(value)).digest('hex')
@@ -40,8 +42,9 @@ export function createAuth({ store, origin, rpId, now = Date.now }) {
   /** Without an alias, the link gives control of the whole instance. */
   const createLink = (alias, days = 7) => {
     const value = token()
-    // A new link replaces the previous one for the same purpose.
-    store.run('DELETE FROM links WHERE alias IS ?', alias ?? null)
+    // A new invitation replaces the previous one. Setup links last until one is used, so a restart
+    // does not break the one the owner already has.
+    if (alias) store.run('DELETE FROM links WHERE alias = ?', alias)
     store.run('INSERT INTO links VALUES (?, ?, ?)', hash(value), alias ?? null, now() + days * 24 * 60 * MINUTE)
     return value
   }
@@ -78,6 +81,7 @@ export function createAuth({ store, origin, rpId, now = Date.now }) {
         userName: label,
         userDisplayName: label,
         attestationType: 'none',
+        supportedAlgorithmIDs: ALGORITHMS,
         authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
         excludeCredentials: user
           ? store.all('SELECT id FROM credentials WHERE user_id = ?', user.id).map(({ id }) => ({ id }))
@@ -98,6 +102,7 @@ export function createAuth({ store, origin, rpId, now = Date.now }) {
         expectedOrigin: origin,
         expectedRPID: rpId,
         requireUserVerification: true,
+        supportedAlgorithmIDs: ALGORITHMS,
       }).catch(() => null)
       if (!result?.verified) fail('passkey_failed')
       const { credential } = result.registrationInfo
@@ -121,7 +126,7 @@ export function createAuth({ store, origin, rpId, now = Date.now }) {
     /** Synchronous, so a link cannot be used twice. */
     useLink(value) {
       const found = link(value)
-      store.run('DELETE FROM links WHERE hash = ?', found.hash)
+      store.run('DELETE FROM links WHERE hash = ? OR (alias IS NULL AND ? IS NULL)', found.hash, found.alias)
       return found
     },
 

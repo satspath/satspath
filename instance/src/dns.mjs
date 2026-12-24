@@ -48,7 +48,9 @@ export function desiredRecord(alias) {
   return dnsPaymentUri({ onchain, bolt12 })
 }
 
-export function createDns({ store, domain, publisher, now = Date.now }) {
+export function createDns({ store, domain, local = false, publisher, now = Date.now }) {
+  // `localhost` has no public DNS.
+  const desired = (alias) => (local ? null : desiredRecord(alias))
   const current = () => {
     const saved = store.setting('cloudflare')
     return publisher ?? (saved ? cloudflarePublisher(saved) : null)
@@ -78,7 +80,7 @@ export function createDns({ store, domain, publisher, now = Date.now }) {
     const job = queue.then(async () => {
       const alias = store.alias(name)
       if (!alias) return null
-      let result = await apply(name, desiredRecord(alias))
+      let result = await apply(name, desired(alias))
       // A record copied by hand may still be there after the settings no longer need it.
       if (result.state === 'none' && !current() && ['manual', 'remove'].includes(alias.dns.state))
         result = { ...result, state: 'remove' }
@@ -95,7 +97,7 @@ export function createDns({ store, domain, publisher, now = Date.now }) {
     /** Retries failures and withdraws offers that expired. */
     async refresh() {
       for (const alias of store.aliases())
-        if (alias.dns.state === 'error' || (alias.dns.value ?? null) !== desiredRecord(alias)) await sync(alias.name)
+        if (alias.dns.state === 'error' || (alias.dns.value ?? null) !== desired(alias)) await sync(alias.name)
     },
   }
 }

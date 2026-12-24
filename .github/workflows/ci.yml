@@ -53,6 +53,24 @@ jobs:
           docker compose exec -T satspath wget -qO- http://127.0.0.1:8353/health
           docker compose exec -T satspath node src/setup-link.mjs | grep -q 'https://example.com/#claim='
           docker compose exec -T caddy caddy validate --config /etc/caddy/Caddyfile
+      - name: Move a local instance to the server, as the guide says
+        env:
+          DOMAIN: example.com
+        run: |
+          docker compose down -v
+          node -e "
+            const { openStore } = await import('./src/store.mjs')
+            const store = openStore('data')
+            store.setSetting('host', 'localhost')
+            store.run('INSERT INTO users VALUES (?, ?, ?, ?)', 'a', 'jorge@localhost', 'admin', 1)
+            store.addAlias('jorge', 'a', { kind: 'none' }, 1)
+            store.close()" --input-type=module
+          docker compose up --no-start --build
+          docker compose cp ./data/. satspath:/data
+          docker compose run --rm --user root --cap-add CHOWN --entrypoint chown satspath -R node:node /data
+          docker compose up -d --wait --wait-timeout 90
+          docker compose logs satspath | grep -q '#claim='
+          docker compose exec -T satspath wget -qO- http://127.0.0.1:8353/api/pay/jorge | grep -q 'jorge@example.com'
       - name: Show logs on failure
         if: failure()
         env:

@@ -64,11 +64,22 @@ export async function request(path, body) {
   return data
 }
 
+async function copy(text) {
+  if (navigator.clipboard) return navigator.clipboard.writeText(text)
+  // Pages opened by IP address, without https, have no clipboard API.
+  const field = el('textarea', { value: text })
+  document.body.append(field)
+  field.select()
+  const done = document.execCommand('copy')
+  field.remove()
+  if (!done) throw new Error('copy')
+}
+
 export const copyButton = (text, label = 'Copiar') =>
   el('button', {
     type: 'button',
     onclick: async ({ currentTarget: button }) => {
-      const done = await navigator.clipboard.writeText(text).then(
+      const done = await copy(text).then(
         () => true,
         () => false,
       )

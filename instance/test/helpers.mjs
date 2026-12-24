@@ -55,7 +55,7 @@ export function fakeLnbits() {
 
 export async function startApp(t, options = {}) {
   const store = openStore(':memory:')
-  const publicUrl = 'https://pay.cheritocafe.com'
+  const publicUrl = options.publicUrl ?? 'https://pay.cheritocafe.com'
   const publisher = 'publisher' in options ? options.publisher : memoryPublisher()
   const lnbits = fakeLnbits()
   const app = createApp({ store, publicUrl, domain: DOMAIN, fetchImpl: lnbits.fetch, ...options, publisher })
@@ -66,7 +66,7 @@ export async function startApp(t, options = {}) {
     app.server.closeAllConnections()
     store.close()
   })
-  const auth = createAuth({ store, origin: publicUrl, rpId: 'pay.cheritocafe.com' })
+  const auth = createAuth({ store, origin: publicUrl, rpId: new URL(publicUrl).hostname })
   const base = `http://127.0.0.1:${app.server.address().port}`
   const call = async (path, { body, session, origin = publicUrl, headers = {} } = {}) => {
     const response = await fetch(base + path, {
