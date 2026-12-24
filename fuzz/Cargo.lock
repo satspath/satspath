@@ -1447,6 +1447,7 @@ dependencies = [
  "hickory-resolver",
  "hmac",
  "idna",
+ "lightning-invoice",
  "rand 0.8.8",
  "reqwest",
  "rusqlite",
