@@ -30,6 +30,7 @@ wasm = [
 ]
 
 [dependencies]
+lightning-invoice = { workspace = true }
 satspath-handoff = { path = "../satspath-handoff", version = "=0.1.0" }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -68,7 +69,6 @@ idna = "1.1.0"
 getrandom = { version = "0.2", features = ["js"] }
 
 [dev-dependencies]
-lightning-invoice = { workspace = true }
 tempfile = "3"
 tokio = { workspace = true }
 mockito = "1"
