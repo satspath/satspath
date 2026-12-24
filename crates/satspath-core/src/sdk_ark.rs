@@ -266,28 +266,8 @@ impl ArkAspDiscovery {
     }
 }
 
-pub fn validate_request(request: &HandoffRequest<ArkNetwork>) -> Result<(), HandoffError> {
-    if request.rail != HandoffRail::Ark {
-        return Err(HandoffError::UnsupportedRail(request.rail));
-    }
-    crate::validation::validate_amount_sats(request.amount_sats)
-        .map_err(HandoffError::InvalidRequest)
-}
-
-/// Bind the DNS instruction to the receiver, pinned ASP, network and amount.
-pub fn ark_handoff_from_bip353_at(
-    resolution: &Bip353Resolution,
-    amount_sats: u64,
-    network: ArkNetwork,
-    pinned_operator: PublicKey,
-    discovery: &ArkAspDiscovery,
-    now: i64,
-) -> Result<String> {
-    use crate::bip321::{parse_bip321, Bip321Instruction};
-
-    resolution.require_fresh_dnssec_at(now)?;
-    crate::validation::validate_amount_sats(amount_sats)?;
-    let parsed = parse_bip321(&resolution.bitcoin_uri)?;
+pub(crate) fn direct_ark_address(parsed: &crate::bip321::ParsedBip321Uri) -> Result<&str> {
+    use crate::bip321::Bip321Instruction;
     if parsed.sp_profile.is_some() || parsed.sp_profile_hash.is_some() {
         bail!("Ark DNS handoffs require a direct DNS instruction");
     }
@@ -308,8 +288,34 @@ pub fn ark_handoff_from_bip353_at(
         }
     }
     let address = address.ok_or_else(|| anyhow::anyhow!("record has no Ark address"))?;
-    if let Some(amount) = parsed.amount_btc {
-        if satspath_handoff::btc_amount(&amount).map_err(anyhow::Error::msg)? != amount_sats {
+    Ok(address)
+}
+
+pub fn validate_request(request: &HandoffRequest<ArkNetwork>) -> Result<(), HandoffError> {
+    if request.rail != HandoffRail::Ark {
+        return Err(HandoffError::UnsupportedRail(request.rail));
+    }
+    crate::validation::validate_amount_sats(request.amount_sats)
+        .map_err(HandoffError::InvalidRequest)
+}
+
+/// Bind the DNS instruction to the receiver, pinned ASP, network and amount.
+pub fn ark_handoff_from_bip353_at(
+    resolution: &Bip353Resolution,
+    amount_sats: u64,
+    network: ArkNetwork,
+    pinned_operator: PublicKey,
+    discovery: &ArkAspDiscovery,
+    now: i64,
+) -> Result<String> {
+    use crate::bip321::parse_bip321;
+
+    resolution.require_fresh_dnssec_at(now)?;
+    crate::validation::validate_amount_sats(amount_sats)?;
+    let parsed = parse_bip321(&resolution.bitcoin_uri)?;
+    let address = direct_ark_address(&parsed)?;
+    if let Some(amount) = &parsed.amount_btc {
+        if satspath_handoff::btc_amount(amount).map_err(anyhow::Error::msg)? != amount_sats {
             bail!("published amount does not match request");
         }
     }

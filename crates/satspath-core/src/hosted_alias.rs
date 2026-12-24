@@ -50,6 +50,7 @@ where
         format!("{user}@{domain}")
     };
     let mut can_split = hosted && rail != MainnetRecord::Onchain;
+    let mut primary_error = None;
     loop {
         let result = lookup(query.clone()).await;
         if let Ok(record) = result {
@@ -59,10 +60,10 @@ where
             record.require_fresh_dnssec_at(now())?;
             let uri = parse_bip321(&record.bitcoin_uri)?;
             let owner_payment = uri.address.is_some()
-                || record
-                    .bitcoin_uri
-                    .get(..13)
-                    .is_some_and(|p| p.eq_ignore_ascii_case("bitcoin:?lno="));
+                || uri
+                    .instructions
+                    .iter()
+                    .any(|i| matches!(i, Bip321Instruction::Bolt12Offer { .. }));
             if !can_split || !owner_payment {
                 record.authenticated_uri_for_amount(amount_sats, now())?;
                 let valid = match rail {
@@ -70,13 +71,7 @@ where
                         record.onchain_address_at(amount_sats, bitcoin::Network::Bitcoin, now())?;
                         true
                     }
-                    MainnetRecord::Ark => {
-                        matches!(
-                            uri.instructions.as_slice(),
-                            [Bip321Instruction::ArkAddress { .. }]
-                        ) && uri.sp_profile.is_none()
-                            && uri.sp_profile_hash.is_none()
-                    }
+                    MainnetRecord::Ark => crate::sdk_ark::direct_ark_address(&uri).is_ok(),
                     MainnetRecord::LightningProfile => {
                         uri.sp_profile.as_ref().is_none_or(|url| {
                             let base = format!(
@@ -91,8 +86,11 @@ where
                 };
                 return if valid { Ok(record) } else { Err(invalid()) };
             }
-        } else if !can_split {
-            return result;
+        } else if let Err(error) = result {
+            if !can_split {
+                return Err(primary_error.unwrap_or(error));
+            }
+            primary_error = Some(error);
         }
         can_split = false;
         query = format!("{user}@ark.{domain}");
@@ -175,6 +173,35 @@ mod tests {
             assert_eq!(names.len(),if rail==MainnetRecord::Onchain {1}else{2});
         }
     }
+    #[tokio::test]
+    async fn offer_order_and_optional_ark_metadata() {
+        for owner in [
+            "bitcoin:?amount=0.00001000&lno=lno1owner",
+            "bitcoin:?lno=lno1owner&amount=0.00001000",
+        ] {
+            let alias = "bob@satspath.com";
+            let record = discover_with(
+                alias,
+                1000,
+                MainnetRecord::Ark,
+                |q| {
+                    std::future::ready(Ok(proof(
+                        &q,
+                        if q == alias {
+                            owner
+                        } else {
+                            "bitcoin:?ark=example&label=Coffee&message=Thanks"
+                        },
+                    )))
+                },
+                || 11,
+            )
+            .await
+            .unwrap();
+            assert_eq!(record.name.domain, "ark.satspath.com");
+        }
+    }
+
     #[tokio::test]
     async fn no_redirect_for_legacy_or_external_names() {
         for alias in [
