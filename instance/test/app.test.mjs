@@ -1,0 +1,184 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { ADDRESS, OFFER, startApp } from './helpers.mjs'
+
+const KEY = 'invoice-key-invoice'
+const RECORD = 'jorge.user._bitcoin-payment.cheritocafe.com'
+
+/** A store with LNbits connected and one alias. */
+async function shop(t, options) {
+  const context = await startApp(t, options)
+  const { session, id } = context.user('jorge@cheritocafe.com', 'admin')
+  const as = (path, body) => context.call(path, { body, session })
+  assert.equal((await as('/api/lnbits', { url: 'http://lnbits:5000', key: KEY })).status, 200)
+  assert.equal((await as('/api/aliases', { name: 'Jorge' })).body.address, 'jorge@cheritocafe.com')
+  return { ...context, session, id, as }
+}
+const destinations = (extra) => ({ lightning: { kind: 'store' }, onchain: '', offer: '', enabled: true, ...extra })
+const records = (publisher) => [...publisher.rows.values()].map(({ name, value }) => [name, value])
+
+test('a payer gets an LNbits invoice for the exact amount', async (t) => {
+  const { call, lnbits } = await shop(t)
+  const pay = (await call('/.well-known/lnurlp/jorge')).body
+  assert.equal(pay.tag, 'payRequest')
+  assert.equal(pay.callback, 'https://pay.cheritocafe.com/.well-known/lnurlp/jorge/callback')
+  assert.deepEqual(JSON.parse(pay.metadata)[1], ['text/identifier', 'jorge@cheritocafe.com'])
+  const paid = await call('/.well-known/lnurlp/jorge/callback?amount=21000&comment=caf%C3%A9')
+  assert.match(paid.body.pr, /^lnbc210000p/)
+  assert.equal(paid.headers.get('access-control-allow-origin'), '*')
+  const { body } = lnbits.calls.at(-1)
+  assert.equal(body.out, false)
+  assert.equal(body.amount, 21)
+  assert.equal(body.memo, 'jorge@cheritocafe.com: café')
+  for (const query of ['', '?amount=1', '?amount=21500', `?amount=21000&comment=${'x'.repeat(141)}`])
+    assert.equal((await call('/.well-known/lnurlp/jorge/callback' + query)).body.status, 'ERROR')
+  assert.equal((await call('/.well-known/lnurlp/nadie')).body.status, 'ERROR')
+})
+
+test('secrets never reach the browser', async (t) => {
+  const { as } = await shop(t)
+  const seen = JSON.stringify([(await as('/api/me')).body, (await as('/api/aliases')).body])
+  assert.ok(!seen.includes(KEY))
+  assert.equal((await as('/api/lnbits', { url: 'http://lnbits:5000', key: 'admin-key-admin-key' })).body.error, 'lnbits_admin_key')
+})
+
+test('the DNS record follows the destinations', async (t) => {
+  const { as, publisher } = await shop(t)
+  const save = (extra) => as('/api/aliases/jorge', destinations(extra))
+  assert.equal((await save({ onchain: ADDRESS })).body.dns.state, 'none')
+  assert.deepEqual(records(publisher), [])
+  await save({ onchain: ADDRESS, publishOnchain: true })
+  assert.deepEqual(records(publisher), [[RECORD, `bitcoin:${ADDRESS}`]])
+  assert.equal((await save({ onchain: ADDRESS, offer: OFFER })).body.dns.state, 'published')
+  assert.deepEqual(records(publisher), [[RECORD, `bitcoin:${ADDRESS}?lno=${OFFER}`]])
+  await save({ onchain: ADDRESS, offer: OFFER, enabled: false })
+  assert.deepEqual(records(publisher), [])
+  for (const [extra, code] of [
+    [{ onchain: 'tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx' }, 'invalid_address_btc'],
+    [{ offer: 'lno1nope' }, 'invalid_offer'],
+    [{ lightning: { kind: 'address', address: 'ana@cheritocafe.com' } }, 'own_domain'],
+    [{ lightning: { kind: 'other' } }, 'invalid_lightning'],
+  ])
+    assert.equal((await save(extra)).body.error, code)
+})
+
+test('a record made by someone else is left alone', async (t) => {
+  const { as, publisher } = await shop(t)
+  publisher.rows.set('x', { id: 'x', name: RECORD, value: 'bitcoin:other', ours: false })
+  assert.equal((await as('/api/aliases/jorge', destinations({ offer: OFFER }))).body.dns.state, 'busy')
+  assert.deepEqual(records(publisher), [[RECORD, 'bitcoin:other']])
+})
+
+test('without a DNS account the owner gets the record to copy, and is told to remove it', async (t) => {
+  const { as } = await shop(t, { publisher: null, verifyDns: async () => ({ ok: false, code: 'missing' }) })
+  const saved = (await as('/api/aliases/jorge', destinations({ offer: OFFER }))).body.dns
+  assert.deepEqual(saved, { state: 'manual', record: RECORD, value: `bitcoin:?lno=${OFFER}` })
+  assert.equal((await as('/api/aliases/jorge', destinations())).body.dns.state, 'remove')
+  await as('/api/aliases/jorge/check', {})
+  assert.equal((await as('/api/aliases')).body.aliases[0].dns.state, 'none')
+})
+
+test('a failed DNS change is shown, retried and blocks deleting the alias', async (t) => {
+  const { as, app, publisher } = await shop(t)
+  const { getRecord } = publisher
+  await as('/api/aliases/jorge', destinations({ offer: OFFER }))
+  publisher.getRecord = async () => {
+    throw new Error('down')
+  }
+  assert.equal((await as('/api/aliases/jorge', destinations())).body.dns.state, 'error')
+  assert.equal((await as('/api/aliases/jorge/delete', {})).body.error, 'dns_unavailable')
+  assert.equal(records(publisher).length, 1)
+  publisher.getRecord = getRecord
+  await app.dns.refresh()
+  assert.deepEqual(records(publisher), [])
+  assert.equal((await as('/api/aliases/jorge/delete', {})).status, 200)
+  assert.deepEqual((await as('/api/aliases')).body.aliases, [])
+})
+
+test('a shared alias belongs to that person until the admin takes it back', async (t) => {
+  const { as, call, user, store, publisher } = await shop(t)
+  await as('/api/aliases', { name: 'ana' })
+  const ana = user('ana@cheritocafe.com', 'member')
+  store.saveAlias({ ...store.alias('ana'), owner_id: ana.id })
+  const asAna = (path, body) => call(path, { body, session: ana.session })
+
+  assert.deepEqual((await asAna('/api/aliases')).body.aliases.map((a) => a.name), ['ana'])
+  assert.equal((await asAna('/api/aliases/jorge', destinations())).status, 404)
+  for (const [path, body] of [['/api/aliases', { name: 'x' }], ['/api/lnbits', {}], ['/api/dns', {}], ['/api/aliases/ana/share', {}], ['/api/aliases/ana/delete', {}]])
+    assert.equal((await asAna(path, body)).status, 403)
+  assert.equal((await asAna('/api/me')).body.lnbitsUrl, undefined)
+
+  assert.equal((await asAna('/api/aliases/ana', destinations({ offer: OFFER, onchain: ADDRESS }))).body.dns.state, 'published')
+  assert.equal((await as('/api/aliases/ana', destinations())).body.error, 'shared_alias')
+  assert.equal((await as('/api/aliases/ana/share', {})).body.error, 'shared_alias')
+
+  const back = (await as('/api/aliases/ana/take-back', {})).body
+  assert.deepEqual([back.shared, back.onchain, back.offer, back.lightning.kind], [false, null, null, 'store'])
+  assert.deepEqual(records(publisher), [])
+  assert.equal((await asAna('/api/aliases')).status, 401)
+})
+
+test('invitations work once, for one alias, and can be cancelled', async (t) => {
+  const { as, call } = await shop(t)
+  const share = async () => (await as('/api/aliases/jorge/share', {})).body.url.split('#claim=')[1]
+  const first = await share()
+  assert.equal((await call('/api/link', { body: { token: first } })).body.address, 'jorge@cheritocafe.com')
+  const second = await share()
+  assert.equal((await call('/api/link', { body: { token: first } })).status, 404)
+  assert.equal((await call('/api/claim/start', { body: { token: second } })).status, 200)
+  await as('/api/aliases/jorge/take-back', {})
+  assert.equal((await call('/api/claim/start', { body: { token: second } })).status, 404)
+})
+
+test('changes need this site, a session and a recent passkey', async (t) => {
+  const { call, session, store } = await shop(t)
+  const body = destinations()
+  assert.equal((await call('/api/aliases/jorge', { body })).status, 401)
+  assert.equal((await call('/api/aliases/jorge', { body, session, origin: 'https://evil.com' })).status, 403)
+  store.run('UPDATE sessions SET verified = 0')
+  assert.equal((await call('/api/aliases/jorge', { body, session })).body.error, 'confirm')
+  assert.equal((await call('/api/aliases', { session })).status, 200)
+  store.run('UPDATE sessions SET expires = 0')
+  assert.equal((await call('/api/aliases', { session })).status, 401)
+})
+
+test('the first link claims the instance, later ones only recover it', async (t) => {
+  const { app, call, user } = await startApp(t)
+  const token = app.setupLink().split('#claim=')[1]
+  assert.deepEqual((await call('/api/link', { body: { token } })).body, { alias: null, address: null, recovery: false })
+  assert.equal((await call('/api/claim/start', { body: { token, name: 'con espacio' } })).body.error, 'invalid_name')
+  assert.equal((await call('/api/claim/start', { body: { token: 'x', name: 'jorge' } })).status, 404)
+  const { body } = await call('/api/claim/start', { body: { token, name: 'jorge' } })
+  assert.equal(body.options.authenticatorSelection.userVerification, 'required')
+  assert.equal((await call('/api/claim/finish', { body: { flow: body.flow, response: {} } })).body.error, 'passkey_failed')
+  assert.equal((await call('/api/claim/finish', { body: { flow: body.flow, response: {} } })).body.error, 'expired_challenge')
+  user('jorge@cheritocafe.com', 'admin')
+  assert.equal((await call('/api/link', { body: { token } })).body.recovery, true)
+})
+
+test('the payment page offers one code for both networks and sees the payment', async (t) => {
+  const { as, call, lnbits } = await shop(t)
+  await as('/api/aliases/jorge', destinations({ onchain: ADDRESS }))
+  const info = (await call('/api/pay/jorge')).body
+  assert.match(info.lightning.uri, /^lightning:LNURL1/)
+  assert.equal(info.onchain.address, ADDRESS)
+  const request = (sats) => call('/api/pay/jorge/request', { body: { sats } })
+  const both = (await request(150_000_000)).body
+  assert.equal(both.uri, `bitcoin:${ADDRESS}?amount=1.50000000`) // Over the Lightning limit.
+  const pay = (await request(2100)).body
+  assert.equal(pay.uri, `bitcoin:${ADDRESS}?amount=0.00002100&lightning=${pay.invoice}`)
+  assert.equal((await request(100)).body.onchain, null)
+  assert.equal((await request(0)).body.error, 'invalid_amount')
+  assert.equal((await call(`/api/pay/jorge/status/${pay.hash}`)).body.paid, false)
+  lnbits.paid.add(pay.hash)
+  assert.equal((await call(`/api/pay/jorge/status/${pay.hash}`)).body.paid, true)
+  assert.equal((await call(`/api/pay/jorge/status/${'0'.repeat(64)}`)).status, 404)
+})
+
+test('one visitor cannot flood the server', async (t) => {
+  const { call } = await shop(t, { trustProxy: true })
+  const from = (ip) => call('/.well-known/lnurlp/jorge', { headers: { 'x-forwarded-for': `9.9.9.9, ${ip}` } })
+  for (let i = 0; i < 60; i++) await from('1.1.1.1')
+  assert.equal((await from('1.1.1.1')).body.status, 'ERROR')
+  assert.equal((await from('2.2.2.2')).body.tag, 'payRequest')
+})

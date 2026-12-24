@@ -1,0 +1,25 @@
+{
+  "name": "satspath-instance",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Self-hosted Bitcoin aliases on your own domain",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/index.mjs",
+    "setup-link": "node --env-file-if-exists=.env src/setup-link.mjs",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "dependencies": {
+    "@satspath/wasm": "file:vendor/satspath-wasm.tgz",
+    "@scure/base": "2.0.0",
+    "@scure/btc-signer": "2.4.1",
+    "@simplewebauthn/browser": "14.2.0",
+    "@simplewebauthn/server": "14.2.1",
+    "bolt12-utils": "0.1.2",
+    "ipaddr.js": "2.3.0",
+    "light-bolt11-decoder": "3.2.0",
+    "qrcode": "1.5.4"
+  }
+}
