@@ -1,9 +1,11 @@
 //! Opt-in discovery for the daemon wallet's mainnet record layout.
 //! The returned name is the proven DNS identity, never a rewritten receipt alias.
+mod handoffs;
 use crate::{
     bip321::{parse_bip321, Bip321Instruction},
     parse_bip353_name, Bip353Resolution, Result, SatsPathError,
 };
+pub use handoffs::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MainnetRecord {

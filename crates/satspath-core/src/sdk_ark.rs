@@ -488,6 +488,40 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn daemon_split_record_to_ark_handoff() {
+        use crate::hosted_alias::{discover_with, prepare_ark, MainnetRecord};
+        let alias = "alice@satspath.com";
+        let record = discover_with(
+            alias,
+            1000,
+            MainnetRecord::Ark,
+            |q| {
+                std::future::ready(if q == alias {
+                    Err(SatsPathError::AliasNotFound(q))
+                } else {
+                    Ok(resolution(
+                        &q,
+                        format!("bitcoin:?ark={MAINNET_ARK_ADDRESS}"),
+                    ))
+                })
+            },
+            || NOW,
+        )
+        .await
+        .unwrap();
+        let (pin, _) = mainnet_keys();
+        let asp = discovery("bitcoin", pin, 1000, Some(2000));
+        let out = prepare_ark(alias, 1000, &record, &asp, pin, NOW).unwrap();
+        assert_eq!(out.alias, "₿alice@satspath.com");
+        assert_eq!(
+            out.payment_uri,
+            format!("bitcoin:?ark={MAINNET_ARK_ADDRESS}&amount=0.00001000")
+        );
+        assert!(prepare_ark("bob@satspath.com", 1000, &record, &asp, pin, NOW).is_err());
+        assert!(prepare_ark(alias, 999, &record, &asp, pin, NOW).is_err());
+    }
+
     #[test]
     fn prepare_mainnet_ark_dns_handoff_accepts_bitcoin_and_mainnet_asp_names() {
         let (operator, _) = mainnet_keys();

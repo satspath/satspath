@@ -347,3 +347,12 @@ Lightning profile commitments. Keep the returned DNS name intact for proofs.
 Use the original alias for receipts and `verify_profile_commitment`.
 This does not authorize spending, check an ASP or request an invoice.
 Pinned identities and standard BIP-353 continue using their existing APIs.
+
+After discovery, call `hosted_alias::prepare_ark` with the wallet's trusted ASP
+discovery and operator key, or `prepare_onchain`. Both retain the DNS proof
+name and return the original recipient. For managed Lightning profiles, fetch
+the signed profile for the original alias. With explicit consent call
+`request_invoice`, POST its JSON to `INVOICE_ENDPOINT` from the daemon origin
+without credentials or redirects, and pass the bounded JSON response to
+`InvoiceRequest::finish`. The request owns a fresh challenge and is consumed
+on verification. The caller controls transport, timeout, fee review and signing.

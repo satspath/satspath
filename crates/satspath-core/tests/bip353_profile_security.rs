@@ -431,3 +431,98 @@ fn split_commitment_binds_original_profile() {
         !verify_profile_commitment("bob@satspath.com", &record, &signed, 1_700_000_001).unwrap()
     );
 }
+
+#[tokio::test]
+async fn daemon_profile_to_challenge_bound_mainnet_invoice() {
+    use bitcoin::{
+        hashes::{sha256, Hash},
+        secp256k1::{Message, Secp256k1},
+    };
+    use lightning_invoice::{Currency, InvoiceBuilder, PaymentSecret};
+    use satspath_core::{hosted_alias::*, parse_bip353_name, Bip353Resolution};
+    use std::time::Duration;
+    let now = 1_800_000_000;
+    let alias = "alice@daemon.satspath.com";
+    let identity = generate_identity_keypair();
+    let receiver = generate_identity_keypair();
+    let mut p = profile(&identity, Some(1));
+    p.alias = alias.into();
+    p.updated_at = now;
+    p.nonce = Some(hex::encode(rand::random::<[u8; 16]>()));
+    p.methods.push(PaymentMethod::Lightning {
+        label: "Arkade LNURL v1".into(),
+        lightning_address: Some(alias.into()),
+        receiver_pubkey: None,
+        lnurl: None,
+        bolt12: None,
+    });
+    let hash = sha256::Hash::hash(&satspath_core::crypto::canonical_profile_bytes(&p).unwrap())
+        .to_string();
+    let signed = sign_profile(p, &identity.secret_key).unwrap();
+    let record = discover_with(
+        alias,
+        1000,
+        MainnetRecord::LightningProfile,
+        |q| {
+            std::future::ready(Ok(Bip353Resolution {
+                name: parse_bip353_name(&q).unwrap(),
+                bitcoin_uri: if q == alias {
+                    "bitcoin:?lno=lno1owner".into()
+                } else {
+                    format!("bitcoin:?sp-profile-hash={hash}")
+                },
+                resolved_at: now,
+                ttl_seconds: Some(90),
+                dnssec_validated: true,
+                warnings: vec![],
+            }))
+        },
+        || now,
+    )
+    .await
+    .unwrap();
+    assert!(request_invoice(alias, 1000, &record, &signed, false, now).is_err());
+    let start = || request_invoice(alias, 1000, &record, &signed, true, now).unwrap();
+    let req = start();
+    let body = serde_json::to_value(&req).unwrap();
+    assert_eq!(body.as_object().unwrap().len(), 4);
+    assert_eq!(body["profileHash"], hash);
+    let secp = Secp256k1::new();
+    let invoice = InvoiceBuilder::new(Currency::Bitcoin)
+        .description("daemon test".to_owned())
+        .payment_hash(sha256::Hash::hash(b"alias test"))
+        .payment_secret(PaymentSecret(rand::random()))
+        .duration_since_epoch(Duration::from_secs(now as u64))
+        .expiry_time(Duration::from_secs(120))
+        .min_final_cltv_expiry_delta(18)
+        .amount_milli_satoshis(1_000_000)
+        .build_signed(|msg| secp.sign_ecdsa_recoverable(msg, &receiver.secret_key))
+        .unwrap()
+        .to_string();
+    let pin = receiver.public_key.to_string();
+    let bytes = serde_json::to_vec(&serde_json::json!([
+        "SatsPath/daemon.satspath.com/mainnet/hosted-invoice/v1",
+        alias,
+        hash,
+        1000,
+        body["challenge"],
+        invoice,
+        pin,
+        now + 100
+    ]))
+    .unwrap();
+    let sig = secp.sign_ecdsa(
+        &Message::from_digest(sha256::Hash::hash(&bytes).to_byte_array()),
+        &identity.secret_key,
+    );
+    let response = || {
+        serde_json::from_value(serde_json::json!({"invoice":invoice,"receiverPin":pin,"expiresAt":now+100,"signature":hex::encode(sig.serialize_compact())})).unwrap()
+    };
+    assert!(start().finish(response(), now).is_err());
+    let handoff = req.finish(response(), now).unwrap();
+    assert_eq!(handoff.alias, alias);
+    assert_eq!(handoff.payment_uri, invoice);
+    assert!(
+        matches!(handoff.proof,satspath_core::sdk_handoff::HandoffProof::SignedProfile{expires_at:Some(t),..} if t==now+90)
+    );
+}
