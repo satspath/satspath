@@ -128,6 +128,7 @@ pub fn verify_profile_commitment(
         && record.name == parse_bip353_name(&format!("{}@ark.{}", logical.user, logical.domain))?;
     if (!split && record.name != logical)
         || parse_bip353_name(&signed.profile.alias)? != logical
+        || signed.profile.revoked
         || crate::crypto::is_profile_expired_at(&signed.profile, now)
         || !crate::crypto::verify_signed_profile(signed)?
     {

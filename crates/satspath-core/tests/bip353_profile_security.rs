@@ -404,3 +404,30 @@ async fn profile_redirect_is_rejected_without_fetching_target() {
     redirect.assert_async().await;
     target.assert_async().await;
 }
+
+#[test]
+fn split_commitment_binds_original_profile() {
+    use satspath_core::{
+        hosted_alias::verify_profile_commitment, parse_bip353_name, Bip353Resolution,
+    };
+    let key = generate_identity_keypair();
+    let mut data = profile(&key, Some(1));
+    data.alias = "alice@satspath.com".into();
+    let signed = sign_profile(data, &key.secret_key).unwrap();
+    let hash = satspath_core::crypto::signed_profile_hash(&signed).unwrap();
+    let mut record = Bip353Resolution {
+        name: parse_bip353_name("alice@ark.satspath.com").unwrap(),
+        bitcoin_uri: format!("bitcoin:?sp-profile-hash={hash}"),
+        dnssec_validated: true,
+        ttl_seconds: Some(60),
+        resolved_at: 1_700_000_000,
+        warnings: vec![],
+    };
+    assert!(
+        verify_profile_commitment("alice@satspath.com", &record, &signed, 1_700_000_001).unwrap()
+    );
+    record.name = parse_bip353_name("bob@ark.satspath.com").unwrap();
+    assert!(
+        !verify_profile_commitment("bob@satspath.com", &record, &signed, 1_700_000_001).unwrap()
+    );
+}

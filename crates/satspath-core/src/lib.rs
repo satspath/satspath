@@ -1,7 +1,6 @@
 pub mod ark;
 pub mod bip321;
 pub mod bip353;
-pub mod hosted_alias;
 pub mod bip353_publish;
 pub mod bolt12;
 pub mod codec;
@@ -10,6 +9,7 @@ pub mod dns;
 pub mod errors;
 pub mod execution;
 pub mod handoff;
+pub mod hosted_alias;
 pub mod ownership;
 pub mod peer_registry;
 pub mod platform;
