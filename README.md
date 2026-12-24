@@ -337,3 +337,13 @@ SatsPath is developed as **free and open-source public infrastructure** for the 
 * **SDK Quickstart (external repo):** [`docs/SDK_QUICKSTART.md`](https://github.com/satspath/satspath-sdk/blob/main/docs/SDK_QUICKSTART.md)
 * **Daemon HTTP API Reference:** [`docs/API_REFERENCE.md`](docs/API_REFERENCE.md) and OpenAPI spec [`docs/openapi.yaml`](docs/openapi.yaml)
 * **Earlier v0.2 Planning / Current References:** [`docs/v02_roadmap.md`](docs/v02_roadmap.md)
+
+### Daemon mainnet discovery
+
+Use `satspath_core::hosted_alias::discover(alias, amount_sats, rail)` for unpinned
+mainnet discovery. Managed satspath.com and daemon.satspath.com names use
+`btc.` for on-chain and try the original name before `ark.` for Ark and
+Lightning profile commitments. Keep the returned DNS name intact for proofs.
+Use the original alias for receipts and `verify_profile_commitment`.
+This does not authorize spending, check an ASP or request an invoice.
+Pinned identities and standard BIP-353 continue using their existing APIs.
