@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
-import { get } from 'node:http'
+import { get, request as httpRequest } from 'node:http'
 import { test } from 'node:test'
 import { createApp } from '../src/app.mjs'
-import { ADDRESS, OFFER, startApp } from './helpers.mjs'
+import { ADDRESS, fakePasskey, OFFER, startApp } from './helpers.mjs'
+import { testOffer } from './offer.mjs'
 
 const KEY = 'invoice-key-invoice'
 const RECORD = 'jorge.user._bitcoin-payment.cheritocafe.com'
@@ -236,4 +237,121 @@ test('a new local instance is claimed by opening it on its own computer', async 
   assert.throws(() => auth.link(token))
   user('jorge@localhost', 'admin')
   assert.equal(await me('localhost:8353'), null)
+})
+
+const PANEL = 'https://pay.cheritocafe.com'
+/** Runs `then` once, right after the server makes this query. */
+const afterQuery = (store, sql, then) => {
+  const { get: real } = store
+  store.get = (query, ...args) => {
+    const row = real(query, ...args)
+    if (query === sql) {
+      store.get = real
+      then()
+    }
+    return row
+  }
+}
+
+test('a passkey claims the instance, signs in and gets company', async (t) => {
+  const { app, call, store } = await startApp(t)
+  const key = fakePasskey(PANEL)
+  const claim = { token: app.setupLink().split('#claim=')[1], name: 'jorge' }
+  const made = (await call('/api/claim/start', { body: claim })).body
+  assert.equal((await call('/api/claim/finish', { body: { flow: made.flow, response: key.create(made.options) } })).status, 200)
+  assert.ok(store.alias('jorge'))
+  const login = (await call('/api/login/start', { body: {} })).body
+  const entered = await call('/api/login/finish', { body: { flow: login.flow, response: key.get(login.options) } })
+  const session = /satspath_session=([^;]+)/.exec(entered.headers.get('set-cookie'))[1]
+  const second = fakePasskey(PANEL)
+  const more = (await call('/api/passkeys/start', { body: {}, session })).body
+  assert.equal((await call('/api/passkeys/finish', { session, body: { flow: more.flow, response: second.create(more.options) } })).status, 200)
+  assert.equal(store.all('SELECT id FROM credentials').length, 2)
+})
+
+test('recovery stops what the old passkeys had started', async (t) => {
+  const { as, call, session, id, store, auth, app } = await shop(t)
+  const key = fakePasskey(PANEL)
+  const recover = () => {
+    store.run('DELETE FROM credentials')
+    store.run('DELETE FROM sessions')
+  }
+  // Adding a passkey while its answer is being checked.
+  const add = (await as('/api/passkeys/start', {})).body
+  afterQuery(store, 'SELECT 1 FROM credentials WHERE id = ?', recover)
+  assert.equal((await as('/api/passkeys/finish', { flow: add.flow, response: key.create(add.options) })).body.error, 'login')
+  assert.deepEqual(store.all('SELECT id FROM credentials'), [])
+
+  // Signing in with a passkey that disappears meanwhile.
+  const again = auth.startSession(id)
+  const other = (await call('/api/passkeys/start', { body: {}, session: again })).body
+  assert.equal((await call('/api/passkeys/finish', { session: again, body: { flow: other.flow, response: key.create(other.options) } })).status, 200)
+  const login = (await call('/api/login/start', { body: {} })).body
+  afterQuery(store, 'SELECT * FROM credentials WHERE id = ?', recover)
+  assert.equal((await call('/api/login/finish', { body: { flow: login.flow, response: key.get(login.options) } })).body.error, 'unknown_passkey')
+  assert.deepEqual(store.all('SELECT hash FROM sessions'), [])
+
+  // Sending the change slowly.
+  const slow = auth.startSession(id)
+  const status = await new Promise((resolve, reject) => {
+    const headers = { origin: PANEL, 'content-type': 'application/json', cookie: `satspath_session=${slow}` }
+    const req = httpRequest({ port: app.server.address().port, path: '/api/aliases', method: 'POST', headers }, (res) => {
+      res.resume()
+      resolve(res.statusCode)
+    }).on('error', reject)
+    afterQuery(store, SESSION_QUERY, () => {
+      recover()
+      req.end('"tarde"}')
+    })
+    req.write('{"name":')
+  })
+  assert.equal(status, 401)
+  assert.equal(store.alias('tarde'), undefined)
+  assert.ok(session)
+})
+const SESSION_QUERY = `SELECT s.hash, s.verified, u.id, u.name, u.role FROM sessions s JOIN users u ON u.id = s.user_id
+           WHERE s.hash = ? AND s.expires > ?`
+
+test('an offer too long for the DNS changes nothing', async (t) => {
+  const { as, store } = await shop(t)
+  const offer = testOffer({ description: 'x'.repeat(1500) })
+  for (const enabled of [true, false]) {
+    const saved = await as('/api/aliases/jorge', destinations({ offer, enabled }))
+    assert.deepEqual([saved.status, saved.body.error], [400, 'uri_too_long'])
+  }
+  assert.equal(store.alias('jorge').offer, null)
+  assert.equal(store.alias('jorge').enabled, true)
+})
+
+test('deleting an alias withdraws our record even next to a foreign one', async (t) => {
+  const { as, publisher } = await shop(t)
+  await as('/api/aliases/jorge', destinations({ offer: OFFER }))
+  publisher.rows.set('x', { id: 'x', name: RECORD, value: 'bitcoin:other', ours: false })
+  assert.deepEqual((await as('/api/aliases/jorge/delete', {})).body, { record: RECORD })
+  assert.deepEqual(records(publisher), [[RECORD, 'bitcoin:other']])
+})
+
+test('a record published before disconnecting the DNS is not forgotten', async (t) => {
+  const { as, store } = await shop(t, { publisher: null })
+  await as('/api/aliases/jorge', destinations({ offer: OFFER }))
+  store.saveDns('jorge', { ...store.alias('jorge').dns, state: 'published' })
+  assert.equal((await as('/api/aliases/jorge', destinations({ offer: OFFER, enabled: false }))).body.dns.state, 'remove')
+  assert.deepEqual((await as('/api/aliases/jorge/delete', {})).body, { record: RECORD })
+})
+
+test('an alias with only a BOLT12 offer can be paid from its page', async (t) => {
+  const { as, call } = await shop(t)
+  await as('/api/aliases/jorge', destinations({ lightning: { kind: 'none' }, offer: OFFER }))
+  const info = (await call('/api/pay/jorge')).body
+  assert.deepEqual([info.lightning, info.onchain], [null, null])
+  assert.deepEqual([info.bolt12.offer, info.bolt12.uri], [OFFER, `bitcoin:?lno=${OFFER}`])
+  const request = async (sats) => (await call('/api/pay/jorge/request', { body: { sats } })).body
+  const pay = await request(2100)
+  assert.equal(pay.uri, `bitcoin:?amount=0.00002100&lno=${OFFER}`)
+  assert.deepEqual([pay.offer, pay.invoice, pay.hash], [OFFER, null, null])
+  await as('/api/aliases/jorge', destinations({ lightning: { kind: 'none' }, offer: OFFER, onchain: ADDRESS }))
+  assert.equal((await request(2100)).uri, `bitcoin:${ADDRESS}?amount=0.00002100&lno=${OFFER}`)
+  // With an invoice, the code stays as it was.
+  await as('/api/aliases/jorge', destinations({ offer: OFFER }))
+  assert.match((await request(2100)).uri, /^lightning:lnbc/)
 })

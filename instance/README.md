@@ -44,7 +44,9 @@ primero controla la instancia, así que no lo compartas.
 
 ### Si ya la usabas en local
 
-Copia tu carpeta `data` al servidor antes de arrancar. Con Docker, después de `docker compose up --no-start`:
+Detén primero la instancia local con `Ctrl+C` y espera a que termine: copiar `data` mientras funciona puede
+dejar destinos antiguos. Copia después la carpeta al servidor, antes de arrancarlo. Con Docker, tras
+`docker compose up --no-start`:
 
 ```bash
 docker compose cp ./data/. satspath:/data
@@ -77,9 +79,15 @@ Las wallets buscan `https://cheritocafe.com/.well-known/lnurlp/jorge`. Pon la in
 location /.well-known/lnurlp/ {
     proxy_pass https://pay.cheritocafe.com;
     proxy_ssl_server_name on;
+    proxy_ssl_verify on;
+    proxy_ssl_verify_depth 3;
+    proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
     proxy_set_header Host pay.cheritocafe.com;
 }
 ```
+
+La ruta del archivo de certificados es la de Debian y Ubuntu; cambia según el sistema. Sin la verificación,
+alguien entre tu web y la instancia podría desviar los pagos.
 
 Sin acceso a tu servidor web, usa el subdominio también para los alias: `DOMAIN=pay.cheritocafe.com`.
 

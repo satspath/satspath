@@ -6,9 +6,9 @@ import { bech32 } from '@scure/base'
 import { Address, NETWORK } from '@scure/btc-signer'
 import QRCode from 'qrcode'
 import { createAuth } from './auth.mjs'
-import { paymentUri } from './bip321.mjs'
+import { PaymentUriError, paymentUri } from './bip321.mjs'
 import { DnsError } from './bip353-dns.mjs'
-import { createDns, findZone } from './dns.mjs'
+import { createDns, desiredRecord, findZone, liveOffer } from './dns.mjs'
 import { AppError, fail, rateLimiter, readJson } from './http.mjs'
 import {
   createAddresses,
@@ -185,7 +185,10 @@ export function createApp({
       publish_onchain: body.publishOnchain === true,
       enabled: body.enabled !== false,
     }
-    // The checks above wait for the network, so ownership is read again.
+    // A URI too long for the DNS is refused before anything changes.
+    desiredRecord({ ...next, enabled: true })
+    // The checks above wait for the network, so access is read again.
+    auth.stillOpen(user)
     if (ownAlias(user, name).owner_id !== before.owner_id) fail('shared_alias', 403)
     store.saveAlias(next)
     const routes = ({ lightning, onchain, offer, publish_onchain, enabled }) => ({
@@ -230,7 +233,7 @@ export function createApp({
     if (result.state === 'error') fail('dns_unavailable', 502)
     store.run('DELETE FROM aliases WHERE name = ?', name)
     audit(user, 'delete', name)
-    return { record: result.state === 'remove' ? result.record : null }
+    return { record: ['remove', 'busy'].includes(result.state) ? result.record : null }
   }
 
   /** Looks at the alias from the outside, as a payer would. */
@@ -302,6 +305,7 @@ export function createApp({
 
   const payInfo = async (alias) => {
     const lightning = await lnurlPay(alias).catch(() => null)
+    const offer = liveOffer(alias.offer)
     // Wallets refuse LNURL without https, so a local instance only offers codes with an amount.
     const lnurl = lightning && !local && bech32.encode('lnurl', bech32.toWords(Buffer.from(lnurlpUrl(alias.name))), 2000)
     return {
@@ -316,9 +320,10 @@ export function createApp({
         uri: `bitcoin:${alias.onchain}`,
         qr: await qr(`bitcoin:${alias.onchain}`),
       },
+      bolt12: offer && { offer, uri: paymentUri({ bolt12: offer }), qr: await qr(paymentUri({ bolt12: offer })) },
     }
   }
-  /** One code for both: wallets with Lightning use the invoice, the rest use the address. */
+  /** One code for all: wallets with Lightning use the invoice, or the offer without one. The rest use the address. */
   const payRequest = async (alias, sats) => {
     if (!Number.isSafeInteger(sats) || sats < 1 || sats > 2_100_000_000_000_000) fail('invalid_amount')
     let made = null
@@ -331,16 +336,19 @@ export function createApp({
       }
     // Below 546 sats many wallets refuse to send on-chain.
     const onchain = alias.onchain && sats >= 546 ? alias.onchain : undefined
-    if (!made && !onchain) fail(problem ?? 'invalid_amount', 502)
+    const bolt12 = made ? undefined : liveOffer(alias.offer)
+    if (!made && !onchain && !bolt12) fail(problem ?? 'invalid_amount', 502)
     const btc = `${Math.floor(sats / 1e8)}.${String(sats % 1e8).padStart(8, '0')}`
-    const uri = onchain
-      ? paymentUri({ onchain }) + `?amount=${btc}` + (made ? `&lightning=${made.invoice}` : '')
-      : `lightning:${made.invoice}`
+    const uri =
+      onchain || bolt12
+        ? `bitcoin:${onchain ?? ''}?amount=${btc}` + (made ? `&lightning=${made.invoice}` : bolt12 ? `&lno=${bolt12}` : '')
+        : `lightning:${made.invoice}`
     return {
       uri,
       qr: await qr(uri),
       invoice: made?.invoice ?? null,
       onchain: onchain ?? null,
+      offer: bolt12 ?? null,
       hash: made && alias.lightning.kind === 'store' ? made.hash : null,
     }
   }
@@ -418,9 +426,10 @@ export function createApp({
       return {}
     }],
     'POST /api/passkeys/start': [USER, true, ({ user }) => auth.registerOptions({ kind: 'add', user, label: user.name })],
-    'POST /api/passkeys/finish': [USER, true, async ({ user, body }) => {
+    'POST /api/passkeys/finish': [USER, true, async ({ user, session, body }) => {
       const { flow, credential } = await auth.verifyRegistration('add', body.flow, body.response)
       if (flow.userId !== user.id) fail('passkey_failed', 403)
+      auth.stillOpen(session)
       auth.addCredential(user.id, credential)
       audit(user, 'add_passkey')
       return {}
@@ -456,6 +465,7 @@ export function createApp({
       if (!/^[0-9a-zA-Z_-]{16,128}$/.test(key)) fail('lnbits_key')
       const connection = { url: lnbitsUrl(String(body.url ?? '').trim()), key }
       const wallet = await lnbits.check(connection)
+      auth.stillOpen(user)
       store.setSetting('lnbits', { ...connection, wallet })
       audit(user, 'connect_lnbits', null, { url: connection.url })
       // The aliases that were waiting for a wallet start receiving with it.
@@ -473,6 +483,7 @@ export function createApp({
       const token = String(body.token ?? '').trim()
       if (!/^[0-9a-zA-Z_-]{20,200}$/.test(token)) fail('dns_token')
       const { zoneId, zone } = await findZone(domain, token, fetchImpl)
+      auth.stillOpen(user)
       store.setSetting('cloudflare', { zoneId, token, zone })
       audit(user, 'connect_dns', null, { zone })
       for (const alias of store.aliases()) await dns.sync(alias.name)
@@ -552,6 +563,7 @@ export function createApp({
         `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${value ? 43200 : 0}${secure}`
     }
     const body = req.method === 'POST' ? await readBody(req) : {}
+    if (session) auth.stillOpen(session)
     const [, name] = route.pattern.exec(path)
     send(res, 200, (await run({ user: session, session, body, name, signIn, req })) ?? {}, headers)
   }
@@ -611,7 +623,7 @@ export function createApp({
     } catch (error) {
       if (res.headersSent) return res.destroy()
       if (error instanceof AppError) return send(res, error.status, { error: error.code })
-      if (error instanceof OfferError || error instanceof DnsError) return send(res, 400, { error: error.code })
+      if ([OfferError, PaymentUriError, DnsError].some((kind) => error instanceof kind)) return send(res, 400, { error: error.code })
       // The message could carry a key or an address, so only its kind is logged.
       console.error('error:', error?.name, error?.code ?? '')
       return send(res, 500, { error: 'internal' })

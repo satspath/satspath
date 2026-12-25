@@ -26,7 +26,7 @@ export async function findZone(domain, token, fetchImpl = fetch) {
   return fail('dns_zone')
 }
 
-const liveOffer = (offer) => {
+export const liveOffer = (offer) => {
   if (!offer) return undefined
   try {
     return readOffer(offer).offer
@@ -64,10 +64,12 @@ export function createDns({ store, domain, local = false, publisher, now = Date.
     if (!dns) return { state: value ? 'manual' : 'none', record, value }
     try {
       const rows = await dns.getRecord(record)
-      if (rows.some((row) => !row.ours) || rows.length > 1) return { state: 'busy', record, value }
+      const ours = rows.filter((row) => row.ours)
+      // Withdrawing ours is always right, even next to a record made by someone else.
+      if (!value) for (const row of ours) await dns.deleteRecord(row.id)
+      if (ours.length < rows.length || (value && rows.length > 1)) return { state: 'busy', record, value }
       const [row] = rows
-      if (row && !value) await dns.deleteRecord(row.id)
-      else if (row && row.value !== value) await dns.updateRecord(row.id, record, value)
+      if (row && value && row.value !== value) await dns.updateRecord(row.id, record, value)
       else if (!row && value) await dns.createRecord(record, value)
       return { state: value ? 'published' : 'none', record, value, at: now() }
     } catch {
@@ -81,8 +83,8 @@ export function createDns({ store, domain, local = false, publisher, now = Date.
       const alias = store.alias(name)
       if (!alias) return null
       let result = await apply(name, desired(alias))
-      // A record copied by hand may still be there after the settings no longer need it.
-      if (result.state === 'none' && !current() && ['manual', 'remove'].includes(alias.dns.state))
+      // Without a DNS account nobody deletes the earlier record, whether we or the owner made it.
+      if (result.state === 'none' && !current() && alias.dns.state !== 'none')
         result = { ...result, state: 'remove' }
       store.saveDns(name, result)
       return result

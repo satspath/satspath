@@ -15,15 +15,16 @@ const ADDRESS_RE = /^([a-z0-9._+-]{1,64})@((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9]
 
 const sha256 = (text) => createHash('sha256').update(text, 'utf8').digest('hex')
 
-/** The invoice must be for mainnet, for this amount and committed to this description. */
-export function checkInvoice(invoice, msat, metadata) {
+/** The invoice must be live, for mainnet, for this amount and committed to this description. */
+export function checkInvoice(invoice, msat, metadata, now = Date.now()) {
   try {
-    const { sections } = bolt11.decode(invoice.toLowerCase())
+    const { sections, expiry } = bolt11.decode(invoice.toLowerCase())
     const value = (name) => sections.find((s) => s.name === name)?.value
     if (
       value('coin_network')?.bech32 === 'bc' &&
       value('amount') === String(msat) &&
-      value('description_hash') === sha256(metadata)
+      value('description_hash') === sha256(metadata) &&
+      (value('timestamp') + (expiry ?? 3600)) * 1000 > now
     )
       return { invoice: invoice.toLowerCase(), hash: value('payment_hash') }
   } catch {

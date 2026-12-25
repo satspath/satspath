@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
 import { once } from 'node:events'
 import { bech32 } from '@scure/base'
 import { createApp } from '../src/app.mjs'
@@ -29,6 +29,49 @@ export function invoiceFor(msat, metadata, network = 'bc') {
     ],
     false,
   )
+}
+
+/** A passkey in memory that signs like a real device, for one site. */
+export function fakePasskey(origin) {
+  const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+  const { x, y } = publicKey.export({ format: 'jwk' })
+  const id = randomBytes(16)
+  const sha256 = (data) => createHash('sha256').update(data).digest()
+  const base = (flags) => Buffer.concat([sha256(new URL(origin).hostname), Buffer.from([flags, 0, 0, 0, 0])])
+  const client = (type, challenge) => Buffer.from(JSON.stringify({ type, challenge, origin, crossOrigin: false }))
+  const answer = (response) => ({
+    id: id.toString('base64url'),
+    rawId: id.toString('base64url'),
+    type: 'public-key',
+    clientExtensionResults: {},
+    response: Object.fromEntries(Object.entries(response).map(([key, value]) => [key, value.toString('base64url')])),
+  })
+  return {
+    create({ challenge }) {
+      const key = Buffer.concat([
+        Buffer.from('a5010203262001215820', 'hex'),
+        Buffer.from(x, 'base64url'),
+        Buffer.from('225820', 'hex'),
+        Buffer.from(y, 'base64url'),
+      ])
+      const data = Buffer.concat([base(0x45), Buffer.alloc(16), Buffer.from([0, id.length]), id, key])
+      const attestationObject = Buffer.concat([
+        Buffer.from('a3', 'hex'),
+        Buffer.from('\x63fmt\x64none\x67attStmt', 'latin1'),
+        Buffer.from('a0', 'hex'),
+        Buffer.from('\x68authData', 'latin1'),
+        Buffer.from([0x58, data.length]),
+        data,
+      ])
+      return answer({ clientDataJSON: client('webauthn.create', challenge), attestationObject })
+    },
+    get({ challenge }) {
+      const authenticatorData = base(0x05)
+      const clientDataJSON = client('webauthn.get', challenge)
+      const signature = sign('sha256', Buffer.concat([authenticatorData, sha256(clientDataJSON)]), privateKey)
+      return answer({ clientDataJSON, authenticatorData, signature })
+    },
+  }
 }
 
 /** An LNbits that only knows the calls used here. */

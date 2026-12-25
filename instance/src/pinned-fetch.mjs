@@ -39,11 +39,18 @@ export function pinnedFetch(url, { headers, signal, lookup } = {}) {
     if (target.protocol !== 'https:' || ipaddr.isValid(target.hostname.replace(/^\[|\]$/g, '')))
       return reject(new Error('url_not_allowed'))
     const req = request(target, { headers, signal, agent: false, lookup: publicLookup(lookup) }, (res) => {
-      const out = new Headers()
-      for (const [key, value] of Object.entries(res.headers)) if (typeof value === 'string') out.set(key, value)
-      const empty = [204, 205, 304].includes(res.statusCode)
-      if (empty) res.resume()
-      resolve(new Response(empty ? null : Readable.toWeb(res), { status: res.statusCode, headers: out }))
+      // Node accepts answers that `Response` refuses, such as status 600. Thrown here, that would end the process.
+      try {
+        const out = new Headers()
+        for (const [key, value] of Object.entries(res.headers)) if (typeof value === 'string') out.set(key, value)
+        const empty = [204, 205, 304].includes(res.statusCode)
+        const response = new Response(empty ? null : Readable.toWeb(res), { status: res.statusCode, headers: out })
+        if (empty) res.resume()
+        resolve(response)
+      } catch (error) {
+        reject(error)
+        req.destroy()
+      }
     })
     req.on('error', reject)
     req.end()

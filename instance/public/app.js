@@ -80,7 +80,11 @@ async function claimScreen(token) {
   try {
     link = await request('/api/link', { token })
   } catch (error) {
-    return show(el('h1', {}, 'Enlace no válido'), el('p', {}, explain(error)), action('Entrar', loginScreen))
+    return show(el('h1', {}, 'Enlace no válido'), el('p', {}, explain(error)), action('Entrar', () => {
+      // Otherwise the panel would open this link again after signing in.
+      history.replaceState(null, '', '/')
+      loginScreen()
+    }))
   }
   const title = link.recovery ? 'Recuperar el acceso' : link.address ? link.address : 'Reclama tu alias'
   const text = link.recovery

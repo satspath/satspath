@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import http from 'node:http'
+import https from 'node:https'
+import { syncBuiltinESMExports } from 'node:module'
 import { test } from 'node:test'
 import { desiredRecord, findZone } from '../src/dns.mjs'
 import { checkInvoice, createAddresses, createLnbits, lnbitsUrl, parseAddress, parseMsat, storePayment } from '../src/lightning.mjs'
+import { lanAddress } from '../src/lan.mjs'
+import { pinnedFetch } from '../src/pinned-fetch.mjs'
 import { ADDRESS, invoiceFor, OFFER } from './helpers.mjs'
 
 const alias = (extra) => ({ enabled: true, lightning: { kind: 'store' }, onchain: null, offer: null, publish_onchain: false, ...extra })
@@ -40,6 +46,8 @@ test('an invoice must match the amount and the description', () => {
   assert.throws(() => checkInvoice(invoice, 21_000, metadata + ' '), code('invalid_invoice'))
   assert.throws(() => checkInvoice(invoiceFor(21_000, metadata, 'tb'), 21_000, metadata), code('invalid_invoice'))
   assert.throws(() => checkInvoice('', 21_000, metadata), code('invalid_invoice'))
+  const inTwoHours = Date.now() + 2 * 60 * 60_000
+  assert.throws(() => checkInvoice(invoice, 21_000, metadata, inTwoHours), code('invalid_invoice'))
 })
 
 test('amounts are whole sats within the limits', () => {
@@ -71,4 +79,34 @@ test('finds the zone of a subdomain and reports a bad token', async () => {
   assert.deepEqual(await findZone('pay.cheritocafe.com', 't', zones), { zoneId: 'z', zone: 'cheritocafe.com' })
   await assert.rejects(findZone('otro.com', 't', zones), code('dns_zone'))
   await assert.rejects(findZone('otro.com', 't', async () => Response.json({}, { status: 403 })), code('dns_token'))
+})
+
+test('a provider with an impossible status cannot end the process', async (t) => {
+  const server = http.createServer((req, res) => res.writeHead(Number(req.url.slice(1))).end('{}')).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  // The address check needs a public server, so only the connection is replaced.
+  const { request } = https
+  https.request = (url, options, done) => http.request({ port: server.address().port, path: url.pathname, agent: false }, done)
+  syncBuiltinESMExports()
+  t.after(() => {
+    https.request = request
+    syncBuiltinESMExports()
+    server.close()
+  })
+  await assert.rejects(pinnedFetch('https://blink.sv/600'), RangeError)
+  assert.equal(await (await pinnedFetch('https://blink.sv/200')).text(), '{}')
+  assert.equal((await pinnedFetch('https://blink.sv/204')).status, 204)
+})
+
+test('the network address is found without internet', async () => {
+  const entry = (address, internal = false) => ({ address, internal, family: 'IPv4' })
+  const interfaces = () => ({
+    lo: [entry('127.0.0.1', true)],
+    link: [entry('169.254.3.4')],
+    docker: [entry('172.17.0.1')],
+    wifi: [{ address: 'fe80::1', internal: false, family: 'IPv6' }, entry('192.168.0.12')],
+  })
+  assert.equal(await lanAddress({ route: async () => null, interfaces }), '192.168.0.12')
+  assert.equal(await lanAddress({ route: async () => '10.0.0.4', interfaces }), '10.0.0.4')
+  assert.equal(await lanAddress({ route: async () => null, interfaces: () => ({ lo: [entry('127.0.0.1', true)] }) }), null)
 })

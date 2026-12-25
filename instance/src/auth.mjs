@@ -71,6 +71,10 @@ export function createAuth({ store, origin, rpId, now = Date.now }) {
         ) ?? null
       )
     },
+    /** Recovery ends sessions at once, also for requests that were waiting for something. */
+    stillOpen(session) {
+      if (!store.get('SELECT 1 FROM sessions WHERE hash = ? AND expires > ?', session.hash, now())) fail('login', 401)
+    },
     isFresh: (session) => now() - session.verified < FRESH_MS,
     endSession: (session) => store.run('DELETE FROM sessions WHERE hash = ?', session.hash),
 
@@ -154,6 +158,9 @@ export function createAuth({ store, origin, rpId, now = Date.now }) {
         },
       }).catch(() => null)
       if (!result?.verified) fail('passkey_failed', 403)
+      // Recovery may have removed the passkey while it was being checked. Nothing waits after this.
+      if (!store.get('SELECT 1 FROM credentials WHERE id = ?', row.id)) fail('unknown_passkey', 403)
+      if (session) this.stillOpen(session)
       store.run('UPDATE credentials SET counter = ? WHERE id = ?', result.authenticationInfo.newCounter, row.id)
       if (!session) return startSession(row.user_id)
       store.run('UPDATE sessions SET verified = ? WHERE hash = ?', now(), session.hash)
