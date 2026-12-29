@@ -1,4 +1,6 @@
-use super::{invalid, managed, record_alias, verify_profile_commitment, HostedRecord};
+use super::{
+    invalid, managed, record_alias, same_subject, verify_profile_commitment, HostedRecord,
+};
 use crate::{
     parse_bip353_name,
     sdk_ark::{prepare_ark_dns_handoff_at, ArkAspDiscovery, ArkNetwork},
@@ -18,7 +20,7 @@ use sha2::{Digest, Sha256};
 fn bound_alias(alias: &str, record: &Bip353Resolution, onchain: bool) -> Result<String> {
     let name = parse_bip353_name(&alias.to_ascii_lowercase())?;
     let mut expected = name.clone();
-    if managed(&name.user, &name.domain) && (onchain || record.name != name) {
+    if managed(&name.user, &name.domain) && (onchain || !same_subject(&record.name, &name)) {
         let kind = if onchain {
             HostedRecord::Onchain
         } else {
@@ -26,7 +28,7 @@ fn bound_alias(alias: &str, record: &Bip353Resolution, onchain: bool) -> Result<
         };
         expected = parse_bip353_name(&record_alias(&name.display, kind)?)?;
     }
-    if record.name != expected {
+    if !same_subject(&record.name, &expected) {
         return Err(invalid());
     }
     Ok(name.display)

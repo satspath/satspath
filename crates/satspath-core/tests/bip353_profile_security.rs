@@ -426,6 +426,13 @@ fn split_commitment_binds_original_profile() {
     assert!(
         verify_profile_commitment("alice@satspath.com", &record, &signed, 1_700_000_001).unwrap()
     );
+    for subject in ["Alice@ARK.SATSPATH.com", "ALICE@satspath.com"] {
+        record.name = parse_bip353_name(subject).unwrap();
+        assert!(
+            verify_profile_commitment("alice@satspath.com", &record, &signed, 1_700_000_001)
+                .unwrap()
+        );
+    }
     record.name = parse_bip353_name("bob@ark.satspath.com").unwrap();
     assert!(
         !verify_profile_commitment("bob@satspath.com", &record, &signed, 1_700_000_001).unwrap()

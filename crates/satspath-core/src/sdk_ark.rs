@@ -529,6 +529,28 @@ mod tests {
     }
 
     #[test]
+    fn hosted_ark_preserves_mixed_case_dns_proof() {
+        use crate::hosted_alias::prepare_ark;
+        let (operator, _) = mainnet_keys();
+        let asp = discovery("bitcoin", operator, 330, None);
+        for (alias, subject) in [
+            ("alice@example.org", "Alice@EXAMPLE.ORG"),
+            ("alice@daemon.satspath.com", "Alice@Daemon.ARK.satspath.com"),
+        ] {
+            let res = resolution(subject, format!("bitcoin:?ark={MAINNET_ARK_ADDRESS}"));
+            let out = prepare_ark(alias, 1000, &res, &asp, operator, NOW).unwrap();
+            assert_eq!(
+                out.proof,
+                HandoffProof::Dnssec {
+                    dns_name: res.name.dns_name.clone(),
+                    expires_at: NOW + 300,
+                }
+            );
+            assert!(prepare_ark("bob@example.org", 1000, &res, &asp, operator, NOW).is_err());
+        }
+    }
+
+    #[test]
     fn prepare_mainnet_ark_dns_handoff_accepts_bitcoin_and_mainnet_asp_names() {
         let (operator, _) = mainnet_keys();
         let req = request("alice@example.com", 1_000, ArkNetwork::Bitcoin);

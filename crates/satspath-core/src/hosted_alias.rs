@@ -4,7 +4,7 @@ mod handoffs;
 mod records;
 use crate::{
     bip321::{parse_bip321, Bip321Instruction},
-    parse_bip353_name, Bip353Resolution, Result, SatsPathError,
+    parse_bip353_name, Bip353Name, Bip353Resolution, Result, SatsPathError,
 };
 pub use handoffs::*;
 use records::managed;
@@ -15,6 +15,15 @@ pub enum MainnetRecord {
     Ark,
     LightningProfile,
     Onchain,
+}
+
+// A DNS subject is case-insensitive. Check each public field so that an
+// inconsistent display alias cannot change the subject during handoff.
+fn same_subject(actual: &Bip353Name, expected: &Bip353Name) -> bool {
+    actual.dns_name.eq_ignore_ascii_case(&expected.dns_name)
+        && actual.user.eq_ignore_ascii_case(&expected.user)
+        && actual.domain.eq_ignore_ascii_case(&expected.domain)
+        && actual.display.eq_ignore_ascii_case(&expected.display)
 }
 
 fn invalid() -> SatsPathError {
@@ -50,7 +59,7 @@ where
     loop {
         let result = lookup(query.clone()).await;
         if let Ok(record) = result {
-            if record.name != parse_bip353_name(&query)? {
+            if !same_subject(&record.name, &parse_bip353_name(&query)?) {
                 return Err(invalid());
             }
             record.require_fresh_dnssec_at(now())?;
@@ -72,7 +81,7 @@ where
                         uri.sp_profile.as_ref().is_none_or(|url| {
                             let base = format!(
                                 "https://{}/.well-known/satspath/{user}",
-                                record.name.domain
+                                record.name.domain.to_ascii_lowercase()
                             );
                             url == &base || url == &format!("{base}.json")
                         }) && uri.sp_profile_hash.as_ref().is_some_and(|hash| {
@@ -122,8 +131,11 @@ pub fn verify_profile_commitment(
     record.require_fresh_dnssec_at(now)?;
     let logical = parse_bip353_name(&alias.to_ascii_lowercase())?;
     let split = managed(&logical.user, &logical.domain)
-        && record.name == parse_bip353_name(&record_alias(&logical.display, HostedRecord::Ark)?)?;
-    if (!split && record.name != logical)
+        && same_subject(
+            &record.name,
+            &parse_bip353_name(&record_alias(&logical.display, HostedRecord::Ark)?)?,
+        );
+    if (!split && !same_subject(&record.name, &logical))
         || parse_bip353_name(&signed.profile.alias)? != logical
         || signed.profile.revoked
         || crate::crypto::is_profile_expired_at(&signed.profile, now)
@@ -223,6 +235,35 @@ mod tests {
             .is_err());
         }
     }
+    #[tokio::test]
+    async fn preserve_dns_case_without_accepting_an_inconsistent_alias() {
+        let mut record = discover_with(
+            "alice@daemon.satspath.com",
+            1000,
+            MainnetRecord::Onchain,
+            |_| {
+                std::future::ready(Ok(proof(
+                    "Alice@BTC.Daemon.SatsPath.com",
+                    "bitcoin:1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
+                )))
+            },
+            || 11,
+        )
+        .await
+        .unwrap();
+        let alias = "alice@daemon.satspath.com";
+        let prepared = prepare_onchain(alias, 1000, &record, 11).unwrap();
+        assert_eq!(
+            prepared.proof,
+            crate::sdk_handoff::HandoffProof::Dnssec {
+                dns_name: "Alice.user._bitcoin-payment.BTC.Daemon.SatsPath.com".into(),
+                expires_at: 20
+            }
+        );
+        record.name.display = "₿bob@btc.daemon.satspath.com".into();
+        assert!(prepare_onchain(alias, 1000, &record, 11).is_err());
+    }
+
     #[tokio::test]
     async fn failed_validation_never_switches_subjects() {
         for rail in [MainnetRecord::Ark, MainnetRecord::LightningProfile] {
