@@ -9,6 +9,7 @@ pub mod dns;
 pub mod errors;
 pub mod execution;
 pub mod handoff;
+pub mod hosted_alias;
 pub mod ownership;
 pub mod peer_registry;
 pub mod platform;

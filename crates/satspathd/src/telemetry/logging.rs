@@ -89,12 +89,22 @@ mod tests {
 
     #[test]
     fn test_reject_malformed_request_id() {
-        let header = "X-Request-Id: invalid/injection\nheader"
-            .parse::<Header>()
-            .unwrap();
-        let id = get_or_generate_request_id(&[header]);
-        assert_ne!(id, "invalid/injection\nheader");
-        assert_eq!(id.len(), 36);
+        // tiny_http rejects newlines during parsing. Construct the fixture
+        // directly so these values reach the daemon's own request ID check.
+        for value in [
+            "invalid/injection",
+            "invalid\nheader",
+            "invalid/injection\nheader",
+        ] {
+            let header = Header {
+                field: "X-Request-Id".parse().unwrap(),
+                value: value.parse().unwrap(),
+            };
+            let id = get_or_generate_request_id(&[header]);
+            assert_ne!(id, value);
+            assert_eq!(id.len(), 36);
+            assert_eq!(uuid::Uuid::parse_str(&id).unwrap().get_version_num(), 4);
+        }
     }
 
     #[test]

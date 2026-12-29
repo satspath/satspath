@@ -167,7 +167,11 @@ impl Bip353Resolution {
         Ok(address)
     }
 
-    fn authenticated_uri_for_amount(&self, amount_sats: u64, now: i64) -> Result<ParsedBip321Uri> {
+    pub(crate) fn authenticated_uri_for_amount(
+        &self,
+        amount_sats: u64,
+        now: i64,
+    ) -> Result<ParsedBip321Uri> {
         self.require_fresh_dnssec_at(now)?;
         satspath_handoff::amount(amount_sats).map_err(SatsPathError::InvalidPaymentUri)?;
         let parsed = parse_bip321(&self.bitcoin_uri)?;
