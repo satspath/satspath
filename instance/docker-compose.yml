@@ -1,0 +1,32 @@
+services:
+  satspath:
+    build: .
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?Escribe DOMAIN en el archivo .env}
+      PUBLIC_URL: ${PUBLIC_URL:-https://${DOMAIN}}
+      TRUST_PROXY: "1"
+    volumes:
+      - satspath-data:/data
+    # An LNbits on this same machine is http://host.docker.internal:5000
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  # Gets and renews the HTTPS certificate by itself.
+  caddy:
+    image: docker.io/caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [satspath]
+    ports: ["80:80", "443:443"]
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:-https://${DOMAIN}}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+
+volumes:
+  satspath-data:
+  caddy-data:
