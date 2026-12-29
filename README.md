@@ -343,7 +343,13 @@ SatsPath is developed as **free and open-source public infrastructure** for the 
 Use `satspath_core::hosted_alias::discover(alias, amount_sats, rail)` for unpinned
 mainnet discovery. Managed satspath.com and daemon.satspath.com names use
 `btc.` for on-chain and try the original name before `ark.` for Ark and
-Lightning profile commitments. Keep the returned DNS name intact for proofs.
+Lightning profile commitments. The split Ark subjects are `alice@ark.satspath.com`
+and `alice@daemon.ark.satspath.com`. Keep the returned DNS name intact for proofs.
+A failed DNSSEC check stops discovery. For a known unmigrated record, explicitly
+select `HostedRecord::LegacyDaemonArk` with `hosted_alias::resolve_record` and
+verify the legacy subject directly. Use `hosted_alias::lightning_endpoint` for
+read-only LUD-16 discovery on the original hosted domain. Fetch without
+credentials, redirects or caching. Provider metadata does not establish ownership.
 Use the original alias for receipts and `verify_profile_commitment`.
 This does not authorize spending, check an ASP or request an invoice.
 Pinned identities and standard BIP-353 continue using their existing APIs.

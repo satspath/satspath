@@ -481,6 +481,10 @@ async fn daemon_profile_to_challenge_bound_mainnet_invoice() {
     )
     .await
     .unwrap();
+    assert_eq!(record.name.domain, "daemon.ark.satspath.com");
+    let mut legacy = record.clone();
+    legacy.name = parse_bip353_name("alice@ark.daemon.satspath.com").unwrap();
+    assert!(!verify_profile_commitment(alias, &legacy, &signed, now).unwrap());
     assert!(request_invoice(alias, 1000, &record, &signed, false, now).is_err());
     let start = || request_invoice(alias, 1000, &record, &signed, true, now).unwrap();
     let req = start();

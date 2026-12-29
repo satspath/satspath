@@ -1,25 +1,20 @@
 //! Opt-in discovery for the daemon wallet's mainnet record layout.
 //! The returned name is the proven DNS identity, never a rewritten receipt alias.
 mod handoffs;
+mod records;
 use crate::{
     bip321::{parse_bip321, Bip321Instruction},
     parse_bip353_name, Bip353Resolution, Result, SatsPathError,
 };
 pub use handoffs::*;
+use records::managed;
+pub use records::{lightning_endpoint, record_alias, resolve_record, HostedRecord};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MainnetRecord {
     Ark,
     LightningProfile,
     Onchain,
-}
-
-fn managed(user: &str, domain: &str) -> bool {
-    (match domain {
-        "satspath.com" => !matches!(user, "chello" | "signet-onchain" | "mutinynet-ark"),
-        "daemon.satspath.com" => user != "chello",
-        _ => false,
-    }) && !user.contains('_')
 }
 
 fn invalid() -> SatsPathError {
@@ -40,17 +35,18 @@ where
     Fut: std::future::Future<Output = Result<Bip353Resolution>>,
 {
     crate::validation::validate_amount_sats(amount_sats)?;
-    let name = parse_bip353_name(alias)?;
-    let user = name.user.to_ascii_lowercase();
-    let domain = name.domain.to_ascii_lowercase();
-    let hosted = managed(&user, &domain);
-    let mut query = if hosted && rail == MainnetRecord::Onchain {
-        format!("{user}@btc.{domain}")
-    } else {
-        format!("{user}@{domain}")
-    };
-    let mut can_split = hosted && rail != MainnetRecord::Onchain;
-    let mut primary_error = None;
+    let alias = alias.to_ascii_lowercase();
+    let name = parse_bip353_name(&alias)?;
+    let user = &name.user;
+    let mut query = record_alias(
+        &alias,
+        if rail == MainnetRecord::Onchain {
+            HostedRecord::Onchain
+        } else {
+            HostedRecord::Primary
+        },
+    )?;
+    let mut can_split = managed(user, &name.domain) && rail != MainnetRecord::Onchain;
     loop {
         let result = lookup(query.clone()).await;
         if let Ok(record) = result {
@@ -87,13 +83,14 @@ where
                 return if valid { Ok(record) } else { Err(invalid()) };
             }
         } else if let Err(error) = result {
-            if !can_split {
-                return Err(primary_error.unwrap_or(error));
+            // Only a missing primary can trigger a second query. Never
+            // turn DNSSEC errors or conflicting answers into a fallback.
+            if !can_split || !matches!(error, SatsPathError::AliasNotFound(_)) {
+                return Err(error);
             }
-            primary_error = Some(error);
         }
         can_split = false;
-        query = format!("{user}@ark.{domain}");
+        query = record_alias(&alias, HostedRecord::Ark)?;
     }
 }
 
@@ -125,7 +122,7 @@ pub fn verify_profile_commitment(
     record.require_fresh_dnssec_at(now)?;
     let logical = parse_bip353_name(&alias.to_ascii_lowercase())?;
     let split = managed(&logical.user, &logical.domain)
-        && record.name == parse_bip353_name(&format!("{}@ark.{}", logical.user, logical.domain))?;
+        && record.name == parse_bip353_name(&record_alias(&logical.display, HostedRecord::Ark)?)?;
     if (!split && record.name != logical)
         || parse_bip353_name(&signed.profile.alias)? != logical
         || signed.profile.revoked
@@ -227,21 +224,40 @@ mod tests {
         }
     }
     #[tokio::test]
+    async fn failed_validation_never_switches_subjects() {
+        for rail in [MainnetRecord::Ark, MainnetRecord::LightningProfile] {
+            let result = discover_with(
+                "a@daemon.satspath.com",
+                1,
+                rail,
+                |query| {
+                    assert_eq!(query, "a@daemon.satspath.com");
+                    std::future::ready(Err(SatsPathError::DnssecUnavailable))
+                },
+                || 11,
+            )
+            .await;
+            assert!(matches!(result, Err(SatsPathError::DnssecUnavailable)));
+        }
+    }
+
+    #[tokio::test]
     async fn missing_primary_and_invalid_proofs() {
         for (name, time, ok) in [
-            ("a@ark.daemon.satspath.com", 11, true),
-            ("b@ark.daemon.satspath.com", 11, false),
-            ("a@ark.daemon.satspath.com", 20, false),
+            ("a@daemon.ark.satspath.com", 11, true),
+            ("a@ark.daemon.satspath.com", 11, false),
+            ("b@daemon.ark.satspath.com", 11, false),
+            ("a@daemon.ark.satspath.com", 20, false),
         ] {
             let result = discover_with(
                 "a@daemon.satspath.com",
                 1,
                 MainnetRecord::Ark,
                 |q| {
-                    std::future::ready(if q.contains("@ark.") {
+                    std::future::ready(if q == "a@daemon.ark.satspath.com" {
                         Ok(proof(name, "bitcoin:?ark=example"))
                     } else {
-                        Err(invalid())
+                        Err(SatsPathError::AliasNotFound(q))
                     })
                 },
                 || time,

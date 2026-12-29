@@ -1,4 +1,4 @@
-use super::{invalid, managed, verify_profile_commitment};
+use super::{invalid, managed, record_alias, verify_profile_commitment, HostedRecord};
 use crate::{
     parse_bip353_name,
     sdk_ark::{prepare_ark_dns_handoff_at, ArkAspDiscovery, ArkNetwork},
@@ -19,8 +19,12 @@ fn bound_alias(alias: &str, record: &Bip353Resolution, onchain: bool) -> Result<
     let name = parse_bip353_name(&alias.to_ascii_lowercase())?;
     let mut expected = name.clone();
     if managed(&name.user, &name.domain) && (onchain || record.name != name) {
-        let prefix = if onchain { "btc" } else { "ark" };
-        expected = parse_bip353_name(&format!("{}@{prefix}.{}", name.user, name.domain))?;
+        let kind = if onchain {
+            HostedRecord::Onchain
+        } else {
+            HostedRecord::Ark
+        };
+        expected = parse_bip353_name(&record_alias(&name.display, kind)?)?;
     }
     if record.name != expected {
         return Err(invalid());
